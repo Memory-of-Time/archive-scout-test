@@ -1,4 +1,15 @@
-# Official release checklist
+# Archive Scout 1.4.0 release checklist
+
+- [x] Version 1.4.0 in constants, `pyproject.toml`, Windows version resource, example project and tests; schema 13 unchanged.
+- [x] Retired analysis, Research Intelligence, AI relevance and project merge removed from code, configuration, CLI, dependencies, tests and current docs; legacy settings preserved inert.
+- [x] Full local regression suite, Qt offscreen interface tests and offline release verifier pass.
+- [ ] Owner review of the `merge_project` retirement.
+- [ ] LGPL v3 / GPL v3 texts and the Qt notice added to every GUI package (see [Qt licensing](QT_LICENSING.md)).
+- [ ] Official GitHub CI matrix passes after push, including the Qt tests on all four platforms.
+- [ ] Native GUI builds launched on Windows, macOS (Intel and Apple Silicon) and Linux desktops; packaged size recorded.
+- [ ] Screen-reader pass (Narrator/NVDA, VoiceOver, Orca) on the native builds.
+
+# Earlier checklist (v1.2.5)
 
 - [x] Rebrand and public version identify Archive Scout v1.2.5 with schema 10.
 - [x] Full local regression suite and offline release verifier pass.

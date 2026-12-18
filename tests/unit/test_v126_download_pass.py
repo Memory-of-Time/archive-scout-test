@@ -5,7 +5,6 @@ import base64
 import hashlib
 import io
 import json
-import queue
 import tempfile
 import threading
 import unittest
@@ -363,20 +362,14 @@ class Explanations(Fixture):
         self.assertIn('1 unavailable', payload['message'])
 
     def test_gui_complete_and_incomplete_messages_keep_actual_reasons(self):
-        from archive_scout.ui.main_window import ArchiveScoutApp
+        from archive_scout.ui.worker import describe_outcome
         from archive_scout.operations import OperationPaths
-        for kind, payload in [('complete', OperationPaths({}, message='Pass complete; 22 unavailable captures')),
-                              ('incomplete_result', {'paths': {}, 'message': '34 unfinished targets; HTTP 504'})]:
-            with self.subTest(kind=kind):
-                app = Mock()
-                app.events = queue.Queue()
-                app.events.put((kind, payload))
-                with patch('archive_scout.ui.main_window.messagebox') as box:
-                    ArchiveScoutApp.process_events(app)
-                if kind == 'complete':
-                    self.assertIn('22 unavailable', box.showinfo.call_args.args[1])
-                else:
-                    self.assertIn('34 unfinished targets; HTTP 504', box.showwarning.call_args.args[1])
+        complete = describe_outcome('complete', OperationPaths({}, message='Pass complete; 22 unavailable captures'))
+        self.assertEqual(complete.dialog_kind, 'info')
+        self.assertIn('22 unavailable', complete.dialog)
+        unfinished = describe_outcome('incomplete_result', {'paths': {}, 'message': '34 unfinished targets; HTTP 504'})
+        self.assertEqual(unfinished.dialog_kind, 'warning')
+        self.assertIn('34 unfinished targets; HTTP 504', unfinished.dialog)
 
 
 class RealHTTP(Fixture):

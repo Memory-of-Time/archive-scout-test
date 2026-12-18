@@ -1,5 +1,7 @@
 # Archive Scout v1.3.0 — large-project sustainability
 
+> **Historical record.** This document describes an earlier release. Its interface (Tk) and some features it mentions — Archive analysis, Research Intelligence, AI relevance and project merging — were retired in 1.4.0. See the [README](../README.md) for current behaviour.
+
 This release targets measured local costs that grow with project history. It does not establish that every reported slowdown has the same cause, or that overnight live Wayback throughput is fixed.
 
 ## Dashboard

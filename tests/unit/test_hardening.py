@@ -24,7 +24,6 @@ from archive_scout.database.repositories import (
     upsert_document,
 )
 from archive_scout.projects.diagnostics import export_diagnostics
-from archive_scout.projects.merge import merge_projects
 from archive_scout.reports.export import export_review_package, export_scan
 from archive_scout.ui.event_queue import CoalescingEventQueue
 from archive_scout.utils import hash_text, normalize_search
@@ -173,27 +172,6 @@ class HardeningTests(unittest.TestCase):
             self.assertEqual(recovered.execute("SELECT status FROM scan_runs WHERE id=?", (run_id,)).fetchone()[0], "interrupted")
             self.assertEqual(recovered.execute("SELECT status FROM operation_runs").fetchone()[0], "interrupted")
             recovered.close()
-
-    def test_merge_does_not_read_files_outside_source_project(self):
-        with tempfile.TemporaryDirectory() as temp:
-            base = Path(temp)
-            source_root = base / "source"
-            destination_root = base / "destination"
-            source, _run_id = self._project_with_match(source_root)
-            secret = base / "private.txt"
-            secret.write_text("top secret outside project", encoding="utf-8")
-            source.execute("UPDATE documents SET path=?", (str(secret),))
-            source.commit()
-            source.close()
-
-            destination = open_database(destination_root)
-            merge_projects(destination_root, source_root, destination)
-            merged = destination.execute("SELECT path,body_text FROM documents").fetchone()
-            merged_path = Path(merged["path"])
-            self.assertTrue(merged_path.is_relative_to(destination_root))
-            self.assertEqual(merged_path.read_text(encoding="utf-8"), merged["body_text"])
-            self.assertNotIn("top secret outside project", merged_path.read_text(encoding="utf-8"))
-            destination.close()
 
     def test_progress_events_are_coalesced_and_bounded(self):
         events: CoalescingEventQueue[int] = CoalescingEventQueue(max_events=8)

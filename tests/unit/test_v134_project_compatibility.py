@@ -8,7 +8,7 @@ from archive_scout.config import project_config_from_payload
 
 class ProjectTransportCompatibilityTests(unittest.TestCase):
     def test_recent_projects_retain_deliberate_transport_profiles(self):
-        for version in ("1.2.6", "1.2.9", "1.3.0", "1.3.1", "1.3.2", "1.3.3", "1.3.4"):
+        for version in ("1.2.6", "1.2.9", "1.3.0", "1.3.1", "1.3.2", "1.3.3", "1.3.4", "1.4.0"):
             for page_size, blocks in ((5000, 1), (25000, 6), (50000, 0), (50000, 9), (100000, 0)):
                 with self.subTest(version=version, page_size=page_size, blocks=blocks):
                     payload = {

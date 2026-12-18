@@ -1,5 +1,7 @@
 # Fast URL discovery and large project resume
 
+> **Historical record.** This document describes an earlier release. Its interface (Tk) and some features it mentions — Archive analysis, Research Intelligence, AI relevance and project merging — were retired in 1.4.0. See the [README](../README.md) for current behaviour.
+
 ## Fast URL discovery
 
 In the desktop app, choose **Fast URL discovery from a domain list** in **Operation** and click **Start operation**. Pick a UTF-8 text file with one domain per line. Paste your original-URL regex, then accept the default capture dates of 2001–2003 or enter different dates.

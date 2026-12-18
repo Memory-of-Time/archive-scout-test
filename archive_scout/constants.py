@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-VERSION = "1.3.4"
+VERSION = "1.4.0"
 SCHEMA_VERSION = 13
 APP_NAME = "Archive Scout"
 CDX_URL = "https://web.archive.org/cdx/search/cdx"
@@ -60,11 +60,6 @@ OPERATION_MODES = {
     "Index media URLs only": "media_index",
     "Download pending media": "media_download",
     "Retry only errored media": "media_retry",
-    "Run archive recovery and analysis": "analysis",
-    "Build or refresh Research Intelligence": "research_index",
-    "Rebuild forum threads only": "forum_rebuild",
-    "Merge another Archive Scout project": "merge_project",
-    "Merge another Scout project": "merge_project",
 }
 SCOPE_LABELS = {
     "All archived text pages (thorough)": "all_text",

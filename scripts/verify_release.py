@@ -11,7 +11,7 @@ def main() -> int:
     sys.path.insert(0, str(root))
     from archive_scout.constants import APP_NAME, VERSION, SCHEMA_VERSION
 
-    assert (APP_NAME, VERSION, SCHEMA_VERSION) == ("Archive Scout", "1.3.4", 13), "release metadata mismatch"
+    assert (APP_NAME, VERSION, SCHEMA_VERSION) == ("Archive Scout", "1.4.0", 13), "release metadata mismatch"
     project = (root / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(r'(?m)^name\s*=\s*"archive-scout"', project), "distribution name"
     assert re.search(r'(?m)^version\s*=\s*"' + re.escape(VERSION) + r'"', project), "distribution version"
@@ -19,6 +19,9 @@ def main() -> int:
         assert f'{name} = "archive_scout.cli:main"' in project, f"missing CLI alias {name}"
     for name in ("archive-scout-gui", "scout-gui"):
         assert f'{name} = "archive_scout.app:main"' in project, f"missing GUI alias {name}"
+    assert '"PySide6-Essentials' in project, "Qt interface dependency missing"
+    for retired in ("python-dotenv", "[project.optional-dependencies]\nresearch"):
+        assert retired not in project, f"retired dependency still declared: {retired}"
     version_info = (root / "packaging/windows/version_info.txt").read_text(encoding="utf-8")
     numeric_version = (*map(int, VERSION.split(".")), 0)
     for marker in (f"filevers={numeric_version}", f"prodvers={numeric_version}",
@@ -49,8 +52,15 @@ def main() -> int:
     for field in ('CFBundleShortVersionString', 'CFBundleVersion'):
         assert f"info['{field}'] = VERSION" in macos, f"macOS version metadata missing {field}"
     assert "python scripts/run_tests.py" in tests, "CI canonical test runner missing"
-    assert "xvfb-run" in tests, "Linux GUI test runner missing"
-    assert (root / "archive_scout/ui/main_window.py").is_file()
+    assert "QT_QPA_PLATFORM: offscreen" in tests and 'ARCHIVE_SCOUT_REQUIRE_QT: "1"' in tests, "headless Qt tests not required in CI"
+    for path in ("archive_scout/ui/qt/shell.py", "archive_scout/ui/qt/app.py", "tests/ui/test_qt_interface.py"):
+        assert (root / path).is_file(), f"missing interface file {path}"
+    for retired in ("archive_scout/ui/main_window.py", "archive_scout/ai", "archive_scout/research", "archive_scout/analysis",
+                    "archive_scout/projects/merge.py"):
+        # Leftover __pycache__ folders in a working copy are not source.
+        target = root / retired
+        present = target.is_file() or (target.is_dir() and any(target.rglob("*.py")))
+        assert not present, f"retired code still present: {retired}"
     print(f"{APP_NAME} v{VERSION}: release metadata, installers, assets, aliases and workflows verified")
     return 0
 

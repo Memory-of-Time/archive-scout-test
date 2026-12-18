@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from archive_scout.cdx.client import TransientRequestError
 from archive_scout.cdx.discovery import run_fast_discovery
@@ -102,33 +102,23 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[3:5], ("2001", "2003"))
 
     def test_gui_routes_the_replacement_operation_without_project_keywords(self):
-        from archive_scout.ui import main_window
+        import threading
+        from archive_scout.ui.event_queue import CoalescingEventQueue
+        from archive_scout.ui.worker import run_discovery
 
-        ArchiveScoutApp = main_window.ArchiveScoutApp
-        app = MagicMock()
-        app.worker_thread = None
-        app._discovery_options = None
-        app.output_var.get.return_value = str(self.output)
-        app.discovery_options.side_effect = lambda: ArchiveScoutApp.discovery_options(app)
-        with (
-            patch.object(main_window, "MediaDiscoveryDialog",
-                         return_value=MagicMock(result=(self.source, "videos", "1996", "2026"))) as dialog,
-            patch.object(main_window, "ensure_frozen_bundle_available"),
-            patch.object(main_window.threading, "Thread") as worker,
-        ):
-            ArchiveScoutApp.start(app, override_mode="discover_urls")
-        app.build_config.assert_not_called()
-        dialog.assert_called_once_with(app, None)
-        self.assertEqual(worker.call_args.kwargs["target"], app.run_discovery_worker)
-        args = worker.call_args.kwargs["args"]
+        events = CoalescingEventQueue()
+        stop = threading.Event()
         report = self.output / "indexed_urls.txt"
         with patch("archive_scout.cdx.media_discovery.run_media_discovery",
                    return_value=({"urls": report}, {"matches": 0, "complete_scope": True})) as discover:
-            ArchiveScoutApp.run_discovery_worker(app, *args)
-        discover.assert_called_once_with(
-            self.source, self.output / "reports" / "domain-media-index", "videos", "1996", "2026",
-            stop_event=app.stop_event, callback=app.on_engine_event,
-        )
+            run_discovery(self.source, self.output, "videos", "1996", "2026", stop, events)
+        args, kwargs = discover.call_args
+        self.assertEqual(args, (self.source, self.output / "reports" / "domain-media-index", "videos", "1996", "2026"))
+        self.assertIs(kwargs["stop_event"], stop)
+        self.assertTrue(callable(kwargs["callback"]))
+        kind, payload = events.get_nowait()
+        self.assertEqual(kind, "complete")
+        self.assertIn("0 distinct videos", payload.message)
 
 
 class AcquisitionTests(unittest.TestCase):

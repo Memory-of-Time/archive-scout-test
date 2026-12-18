@@ -1,5 +1,7 @@
 # v1.3.4 consolidated replay recovery candidate
 
+> **Historical record.** This document describes an earlier release. Its interface (Tk) and some features it mentions — Archive analysis, Research Intelligence, AI relevance and project merging — were retired in 1.4.0. See the [README](../README.md) for current behaviour.
+
 This is a targeted candidate based on ad644c3412657e32e91942ddf2aedfa878d98137. It does not change indexing, physical pacing, worker counts, validation, scanner retry bounds, media routing, project schema or acquisition progression display. No periodic acquisition summaries are added.
 
 ## Recovery policy

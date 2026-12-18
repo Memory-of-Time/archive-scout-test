@@ -1,5 +1,7 @@
 # Archive Scout v1.2.7 pipeline audit
 
+> **Historical record.** This document describes an earlier release. Its interface (Tk) and some features it mentions — Archive analysis, Research Intelligence, AI relevance and project merging — were retired in 1.4.0. See the [README](../README.md) for current behaviour.
+
 Audit date: 1 November 2026. Public version is now **1.2.7**; SQLite schema remains **11**.
 
 The changes address demonstrated embedded-media overhead, prolonged failed CDX responses, unnecessary discovery writes, and confusing automatic Research Intelligence work. The capture upsert slowdown and the long text completion tail remain partially unresolved: the supplied logs identify them, but do not establish a single cause. The patch adds useful timing evidence for the tail instead of claiming a speculative fix.

@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from archive_scout.config import ProjectConfig, ResearchConfig, ReportConfig, MediaConfig, project_config_from_payload
+from archive_scout.config import ProjectConfig, ReportConfig, MediaConfig, project_config_from_payload
 from archive_scout.database.connection import open_database
 from archive_scout.database.repositories import get_or_create_target, upsert_captures, upsert_document, record_error, upsert_media_capture, list_site_issues
 from archive_scout.cdx.parameters import cdx_query_signature
@@ -221,84 +221,35 @@ class EvidenceCorrectness(ProjectFixture):
         with self.assertRaisesRegex(ValueError,'not truncated'):
             import_text_folder(self.root,folder,self.db,threading.Event(),max_bytes=32)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM documents').fetchone()[0],0)
-    def test_merge_rejects_changed_bytes(self):
-        from archive_scout.projects.merge import merge_projects
-        _,_,path=self.seed('original');path.write_text('tampered')
-        destination=self.root/'destination';other=open_database(destination)
-        try:
-            with self.assertRaisesRegex(RuntimeError,'recorded hash'):
-                merge_projects(destination,self.root,other)
-            self.assertEqual(other.execute('SELECT COUNT(*) FROM documents').fetchone()[0],0)
-        finally:other.close()
-    def test_missing_analysis_preserves_previous_generation(self):
-        from archive_scout.analysis.workflow import run_analysis
+    def test_retired_sections_in_legacy_project_are_inert_and_preserved(self):
+        payload=self.cfg.to_payload()
+        payload['analysis']={'reconstruct_threads':True,'merge_source':'other'}
+        payload['research']={'auto_build':True,'vector_backend':'local-hash'}
+        payload['ai']={'provider':'openrouter','model':'example'}
+        loaded=project_config_from_payload(payload,self.root/'project.json')
+        self.assertFalse(hasattr(loaded,'research'))
+        self.assertFalse(hasattr(loaded,'analysis'))
+        self.assertEqual(loaded.retired_settings['research']['auto_build'],True)
+        written=loaded.to_payload()
+        for key in ('analysis','research','ai'):
+            self.assertEqual(written[key],payload[key])
+    def test_retired_operations_refuse_before_touching_the_project(self):
+        from archive_scout.operations import RETIRED_MODES, RetiredOperation, run_project
         self.seed('needle')
-        self.db.execute("INSERT INTO forum_threads(canonical_key,canonical_url,title,profile,created_at) VALUES('prior','http://example.org/','prior','auto','now')")
-        self.db.commit()
-        self.db.execute("UPDATE documents SET path='missing.txt'");self.db.commit()
-        with self.assertRaises(FileNotFoundError):run_analysis(self.cfg,self.db,threading.Event())
-        self.assertEqual(self.db.execute('SELECT canonical_key FROM forum_threads').fetchone()[0],'prior')
-        self.assertEqual(self.db.execute('SELECT status FROM analysis_runs ORDER BY id DESC LIMIT 1').fetchone()[0],'failed')
-    def test_analysis_shared_utf16_decode(self):
-        from archive_scout.analysis.workflow import _read_source
-        p=self.root/'u.txt';p.write_bytes('needle'.encode('utf-16'))
-        self.assertIn('needle',_read_source(str(p)))
-    def test_forum_disabled_rejected_before_clearing(self):
-        from archive_scout.analysis.workflow import run_analysis
-        cfg=replace(self.cfg,analysis=replace(self.cfg.analysis,reconstruct_threads=False))
-        with self.assertRaises(ValueError):run_analysis(cfg,self.db,threading.Event(),forum_only=True)
-        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM analysis_runs').fetchone()[0],0)
-    def test_external_analysis_retries_are_not_complete(self):
-        from archive_scout.analysis.workflow import run_analysis
-        self.seed('<html>needle <embed src="http://cdn.example.com/movie.swf"></html>')
-        cfg=replace(self.cfg,analysis=replace(self.cfg.analysis,search_external_assets=True,external_domains=['cdn.example.com']))
-        def lookup(*args):
-            self.db.execute("UPDATE legacy_assets SET archive_status='retry'");self.db.commit()
-            return 0
-        with patch('archive_scout.analysis.workflow._lookup_external_assets',side_effect=lookup):
-            paths=run_analysis(cfg,self.db,threading.Event())
-        self.assertEqual(paths.status,'incomplete')
-        self.assertEqual(self.db.execute('SELECT status FROM analysis_runs ORDER BY id DESC LIMIT 1').fetchone()[0],'incomplete')
-    def test_research_settings_and_parsed_changes_invalidate(self):
-        from archive_scout.research.index import build_research_index
-        _,did,_=self.seed('needle http://cdn.example.com')
-        a=replace(self.cfg,research=ResearchConfig(vector_dimensions=64,entity_extraction=False,duplicate_clustering=False))
-        build_research_index(a,self.db)
-        b=replace(a,research=replace(a.research,vector_dimensions=128,entity_extraction=True))
-        self.assertEqual(build_research_index(b,self.db).indexed,1)
-        self.assertEqual(self.db.execute('SELECT dimensions FROM research_vectors').fetchone()[0],128)
-        self.assertGreater(self.db.execute('SELECT COUNT(*) FROM research_document_entities').fetchone()[0],0)
-        self.assertEqual(build_research_index(b,self.db).unchanged,1)
-        self.db.execute('UPDATE documents SET title=? WHERE id=?',('changed title',did));self.db.commit()
-        self.assertEqual(build_research_index(b,self.db).indexed,1)
-    def test_auto_research_omitted_is_off(self):
-        self.assertFalse(project_config_from_payload({},self.root/'project.json').research.auto_build)
-
-    def test_failed_generation_promotion_keeps_old_derived_rows(self):
-        from archive_scout.database.staging import derived_generation
-        self.db.execute("INSERT INTO forum_threads(canonical_key,title,created_at) VALUES('old','old','now')");self.db.commit()
-        with self.assertRaises(RuntimeError):
-            with derived_generation(self.db,['forum_threads','forum_posts']):
-                self.db.execute("INSERT INTO forum_threads(canonical_key,title,created_at) VALUES('new','new','now')")
-                self.db.commit()
-                raise RuntimeError('injected interruption after local commit')
-        self.assertEqual(self.db.execute('SELECT canonical_key FROM forum_threads').fetchone()[0],'old')
-        self.assertEqual(self.db.execute('PRAGMA foreign_keys').fetchone()[0],1)
-
-    def test_unchanged_research_skips_encoder_and_entity_reader(self):
-        from archive_scout.research.index import build_research_index
-        self.seed('needle')
-        cfg=replace(self.cfg,research=ResearchConfig(duplicate_clustering=False))
-        build_research_index(cfg,self.db)
-        with patch('archive_scout.research.index.encode_text',side_effect=AssertionError('unnecessary encoding')),patch('archive_scout.research.index.extract_entities',side_effect=AssertionError('unnecessary entities')):
-            self.assertEqual(build_research_index(cfg,self.db).unchanged,1)
-
-    def test_unchanged_duplicates_reuse_fingerprints(self):
-        from archive_scout.analysis.duplicates import cluster_duplicates
-        self.seed('needle shared');self.seed('needle shared',url='http://example.org/b')
-        self.assertEqual(cluster_duplicates(self.db).exact_groups,1)
-        with patch('archive_scout.analysis.duplicates.simhash64',side_effect=AssertionError('unnecessary full body hash')):
-            self.assertEqual(cluster_duplicates(self.db).exact_groups,1)
+        before=self.db.execute('SELECT COUNT(*) FROM operation_runs').fetchone()[0]
+        for mode in RETIRED_MODES:
+            with self.subTest(mode=mode), patch('archive_scout.operations._run_project_guarded',side_effect=AssertionError('lease taken')) as lease:
+                with self.assertRaises(RetiredOperation) as caught:
+                    run_project(self.cfg,mode)
+                self.assertIn('retired',str(caught.exception))
+                self.assertIn('Nothing was started',str(caught.exception))
+                lease.assert_not_called()
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM operation_runs').fetchone()[0],before)
+    def test_retired_sections_do_not_change_resume_identity(self):
+        from archive_scout.operations import _request_identity
+        plain=self.cfg.to_payload()
+        legacy=dict(plain,analysis={'reconstruct_threads':True},research={'auto_build':True},ai={'provider':'x'})
+        self.assertEqual(_request_identity({'mode':'all','settings':plain}),_request_identity({'mode':'all','settings':legacy}))
 
     def test_repair_queues_missing_downloaded_media(self):
         from archive_scout.projects.repair import repair_project

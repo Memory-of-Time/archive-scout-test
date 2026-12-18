@@ -20,9 +20,10 @@ from .constants import VERSION
 
 
 _RUNTIME_DISTRIBUTIONS = (
-    "httpx", "httpcore", "urllib3", "truststore", "python-dotenv",
+    "httpx", "httpcore", "urllib3", "truststore",
     "ahocorasick-rs", "selectolax", "idna", "Brotli", "chardet",
     "anyio", "h11", "certifi", "typing_extensions", "socksio", "PyInstaller",
+    "PySide6-Essentials", "shiboken6",
 )
 
 

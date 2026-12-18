@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import queue
 import sqlite3
 import tempfile
@@ -11,7 +10,6 @@ import unittest
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from archive_scout.cdx.indexer import save_coverage_state
@@ -28,7 +26,7 @@ from archive_scout.network.transports import (ResilientTransport, TransportRespo
     _backend_attempted, _backend_received_headers)
 from archive_scout.scanning.jobs import ScanJob
 from archive_scout.ui.event_queue import CoalescingEventQueue
-from archive_scout.ui.main_window import ArchiveScoutApp
+from archive_scout.ui.worker import route_engine_event
 
 BODY = b'<html><body>needle intact evidence</body></html>'
 
@@ -241,58 +239,30 @@ class RecoveryPolicyTests(unittest.TestCase):
 class ActivityTests(unittest.TestCase):
     def test_default_on_and_live_disable_drops_notices_before_queueing(self):
         q = CoalescingEventQueue()
-        owner = SimpleNamespace(events=q)
         event = ProgressEvent('site_issue','connection refused')
-        ArchiveScoutApp.on_engine_event(owner,event)
+        route_engine_event(q,event)
         self.assertEqual(q.get_nowait(),('notice',event))
         q.show_error_updates = False
         for _ in range(10000):
-            ArchiveScoutApp.on_engine_event(owner,event)
-            ArchiveScoutApp.on_engine_event(owner,ProgressEvent('network','Network backend httpx failed during connection setup'))
+            route_engine_event(q,event)
+            route_engine_event(q,ProgressEvent('network','Network backend httpx failed during connection setup'))
         with self.assertRaises(queue.Empty):
             q.get_nowait()
         critical = ProgressEvent('download_incomplete','Requested work remains incomplete',detail={'retain_notice':True})
-        ArchiveScoutApp.on_engine_event(owner,critical)
+        route_engine_event(q,critical)
         self.assertEqual(q.get_nowait(),('notice',critical))
         q.show_error_updates = True
-        ArchiveScoutApp.on_engine_event(owner,event)
+        route_engine_event(q,event)
         self.assertEqual(q.get_nowait(),('notice',event))
 
 class ActivityPersistenceTests(unittest.TestCase):
-    def test_setting_defaults_on_and_persists_off_in_gui(self):
-        import subprocess
-        import sys
-        if os.environ.get('SCOUT_ACTIVITY_TEST_CHILD') != '1':
-            result = subprocess.run([sys.executable,'-m','unittest',('tests.'+__name__ if __name__.startswith('unit.') else __name__)+'.ActivityPersistenceTests','-v'],
-                env=dict(os.environ,SCOUT_ACTIVITY_TEST_CHILD='1'),text=True,capture_output=True,timeout=60)
-            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-            if 'skipped=1' in result.stderr:
-                self.skipTest('Tk display unavailable')
-            return
-        import tkinter as tk
-        with tempfile.TemporaryDirectory() as temp, \
-             patch('archive_scout.ui.main_window.app_support_dir',return_value=Path(temp)), \
-             patch.object(ArchiveScoutApp,'show_welcome'):
-            try:
-                app = ArchiveScoutApp()
-            except tk.TclError as exc:
-                if 'display' in str(exc).casefold():
-                    self.skipTest(str(exc))
-                raise
-            try:
-                self.assertTrue(app.show_error_activity_var.get())
-                def widgets(parent):
-                    for child in parent.winfo_children():
-                        yield child
-                        yield from widgets(child)
-                controls = [w for w in widgets(app) if w.winfo_class()=='TCheckbutton'
-                            and w.cget('text')=='Show error updates in Activity']
-                self.assertEqual(len(controls),1)
-                controls[0].invoke()
-                self.assertFalse(app.events.show_error_updates)
-                app.show_error_activity_var.set(True)
-                app.load_app_state()
-                self.assertFalse(app.show_error_activity_var.get())
-                self.assertFalse(app.events.show_error_updates)
-            finally:
-                app.destroy()
+    def test_setting_defaults_on_and_persists_off(self):
+        from archive_scout.ui.preferences import Preferences, load_preferences, save_preferences
+        with tempfile.TemporaryDirectory() as temp:
+            preferences, legacy = load_preferences(Path(temp))
+            self.assertIsNone(legacy)
+            self.assertTrue(preferences.show_error_activity)
+            preferences.show_error_activity = False
+            save_preferences(preferences, Path(temp))
+            self.assertFalse(load_preferences(Path(temp))[0].show_error_activity)
+            self.assertTrue(Preferences().show_error_activity)

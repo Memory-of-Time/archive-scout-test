@@ -1,3 +1,13 @@
+# Archive Scout 1.4.0
+
+1.4.0 keeps **schema 13**; no database migration is needed for 1.3.x projects, and they stay readable by 1.3.4.
+
+- Opening a project never upgrades its database. A project from an older schema shows a banner with **Upgrade now**; the upgrade (or any operation) makes the usual safety backup first.
+- `analysis`, `ai` and `research` sections in `project.json` are preserved byte-for-byte in meaning when the project is saved, and ignored. Retired tables (`ai_runs`, `ai_results`, research and analysis tables) remain in the database untouched.
+- Resume identity ignores the retired sections, so an interrupted 1.3.4 operation resumes in 1.4.0.
+- Interface preferences move from `settings.json` to `preferences.json` (both in the application-support folder). The first 1.4.0 start reads the old file once; it is never modified, so 1.3.4 can still use it.
+- Retired operations and CLI commands stop with an explanation. To combine two projects, keep both folders; merging was retired.
+
 # Normal indexing update, schema 12 to 13
 
 Scout creates a database backup before upgrading. Existing capture IDs, downloaded files, memberships and saved cursors stay available. Older completed empty queries and scopes with numbered-page evidence become eligible for a one-time ordinary CDX check. Previously stored metadata can be verified against future responses. Conflicting observations and their target patterns are recorded from this upgrade onward. Use the pre-upgrade backup with the earlier build.

@@ -35,7 +35,6 @@ def _project_summary(project_path: Path) -> dict:
     selected_sets = sum(1 for item in keyword_sets if isinstance(item, dict) and item.get("selected", True))
     media = project.get("media") if isinstance(project.get("media"), dict) else {}
     network = project.get("network") if isinstance(project.get("network"), dict) else {}
-    ai = project.get("ai") if isinstance(project.get("ai"), dict) else {}
     return {
         "available": True,
         "readable": True,
@@ -49,8 +48,6 @@ def _project_summary(project_path: Path) -> dict:
         "network_backend": network.get("backend"),
         "network_endpoint_mode": network.get("endpoint_mode"),
         "network_index_strategy": network.get("index_strategy"),
-        "ai_provider": ai.get("provider"),
-        "ai_model": ai.get("model"),
         "auto_backup": bool(project.get("auto_backup")),
     }
 

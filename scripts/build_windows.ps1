@@ -33,9 +33,9 @@ if (-not $SkipBuild) {
         --collect-all urllib3 `
         --collect-all httpx `
         --collect-all httpcore `
-        --collect-all dotenv `
         --collect-all selectolax `
         --collect-all ahocorasick_rs `
+        --exclude-module tkinter `
         run_app.py
     python -m PyInstaller `
         --noconfirm `
@@ -50,9 +50,11 @@ if (-not $SkipBuild) {
         --collect-all urllib3 `
         --collect-all httpx `
         --collect-all httpcore `
-        --collect-all dotenv `
         --collect-all selectolax `
         --collect-all ahocorasick_rs `
+        --exclude-module tkinter `
+        --exclude-module PySide6 `
+        --exclude-module shiboken6 `
         run_cli.py
 }
 

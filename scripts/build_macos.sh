@@ -46,7 +46,7 @@ python -m PyInstaller \
   --icon archive_scout/assets/archive_scout.icns \
   --add-data "archive_scout/assets/archive_scout.png:assets" \
   --target-arch universal2 \
-  --add-data "archive_scout/build_manifest.json:archive_scout" --add-data "archive_scout/assets/domains:archive_scout/assets/domains" --collect-all truststore --collect-all urllib3 --collect-all httpx --collect-all httpcore --collect-all dotenv \
+  --add-data "archive_scout/build_manifest.json:archive_scout" --add-data "archive_scout/assets/domains:archive_scout/assets/domains" --collect-all truststore --collect-all urllib3 --collect-all httpx --collect-all httpcore --exclude-module tkinter \
   "${SELECTOLAX_FLAGS[@]}" "${AHO_FLAGS[@]}" \
   run_app.py
 
@@ -54,7 +54,7 @@ python -m PyInstaller \
   --noconfirm --clean --console --onefile \
   --name "ArchiveScoutCLI" \
   --target-arch universal2 \
-  --add-data "archive_scout/build_manifest.json:archive_scout" --add-data "archive_scout/assets/domains:archive_scout/assets/domains" --collect-all truststore --collect-all urllib3 --collect-all httpx --collect-all httpcore --collect-all dotenv \
+  --add-data "archive_scout/build_manifest.json:archive_scout" --add-data "archive_scout/assets/domains:archive_scout/assets/domains" --collect-all truststore --collect-all urllib3 --collect-all httpx --collect-all httpcore --exclude-module tkinter --exclude-module PySide6 --exclude-module shiboken6 \
   "${SELECTOLAX_FLAGS[@]}" "${AHO_FLAGS[@]}" \
   run_cli.py
 

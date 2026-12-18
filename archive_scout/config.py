@@ -59,22 +59,6 @@ REPORT_FIELD_NAMES: dict[str, tuple[str, ...]] = {
         "errors", "unresolved_media_errors", "snapshot_strategy",
         "included_extensions", "excluded_extensions",
     ),
-    "analysis_summary": (
-        "heading", "documents_processed", "forum_threads", "forum_posts", "extractions",
-        "legacy_assets", "external_assets_found", "exact_duplicate_groups",
-        "near_duplicate_groups", "grouped_documents", "snapshot_pairs",
-        "changed_snapshot_pairs", "first_appearances", "provenance_edges",
-    ),
-    "forum_threads": (
-        "canonical_key", "canonical_url", "title", "profile", "first_timestamp",
-        "last_timestamp", "post_count", "document_count",
-    ),
-    "extractions": ("document_id", "extractor", "type", "field", "value", "context"),
-    "legacy_assets": ("document_id", "url", "type", "player", "external", "archive_status", "context"),
-    "duplicate_groups": ("group_id", "method", "representative_document_id", "document_id", "similarity"),
-    "provenance": ("source_url", "source_timestamp", "mirror_url", "mirror_timestamp", "method", "similarity"),
-    "snapshot_diffs": ("earlier_url", "earlier_timestamp", "later_timestamp", "summary_json"),
-    "first_appearances": ("query", "original_url", "first_timestamp", "last_timestamp"),
 }
 
 REPORT_OUTPUT_NAMES = tuple(REPORT_FIELD_NAMES)
@@ -242,116 +226,19 @@ class MediaConfig:
         return asdict(self.normalized())
 
 
-@dataclass(slots=True)
-class AnalysisConfig:
-    forum_profile: str = "auto"
-    reconstruct_threads: bool = True
-    extract_legacy_embeds: bool = True
-    extractor_rules: list[str] = field(default_factory=list)
-    search_external_assets: bool = False
-    external_domains: list[str] = field(default_factory=list)
-    external_asset_limit: int = 5000
-    duplicate_threshold: float = 0.90
-    compare_snapshots: bool = True
-    build_provenance: bool = True
-    merge_source: str = ""
-
-    def normalized(self) -> "AnalysisConfig":
-        profile = self.forum_profile.strip().casefold() or "auto"
-        if profile not in {"auto", "generic", "vbulletin", "phpbb", "invision", "futaba", "2channel"}:
-            raise ValueError("unsupported forum profile")
-        domains = []
-        for value in self.external_domains:
-            value = value.strip().casefold()
-            if value.startswith("http://") or value.startswith("https://"):
-                from urllib.parse import urlsplit
-                value = urlsplit(value).hostname or ""
-            value = value.strip("./")
-            if value and value not in domains:
-                domains.append(value)
-        rules = [value.strip() for value in self.extractor_rules if value.strip()]
-        return AnalysisConfig(
-            forum_profile=profile,
-            reconstruct_threads=bool(self.reconstruct_threads),
-            extract_legacy_embeds=bool(self.extract_legacy_embeds),
-            extractor_rules=rules,
-            search_external_assets=bool(self.search_external_assets),
-            external_domains=domains,
-            external_asset_limit=min(100000, max(1, int(self.external_asset_limit))),
-            duplicate_threshold=min(1.0, max(0.5, float(self.duplicate_threshold))),
-            compare_snapshots=bool(self.compare_snapshots),
-            build_provenance=bool(self.build_provenance),
-            merge_source=str(self.merge_source).strip(),
-        )
-
-    def to_payload(self) -> dict:
-        return asdict(self.normalized())
+# Archive Scout 1.4.0 retired Archive analysis, Research Intelligence and AI
+# relevance. Their saved project.json sections are carried forward verbatim and
+# inert so an existing project file is never silently rewritten without them
+# (and a rollback to 1.3.x still sees the user's earlier values). Nothing in
+# Archive Scout reads, validates or acts on these sections.
+RETIRED_CONFIG_SECTIONS = ("analysis", "ai", "research")
 
 
-@dataclass(slots=True)
-class AIConfig:
-    provider: str = "openai"
-    model: str = "gpt-5-mini"
-    candidate_limit: int = 200
-    batch_size: int = 8
-    minimum_relevance: int = 50
-    excerpt_chars: int = 5000
-    request_timeout: float = 120.0
-    max_output_tokens: int = 1600
-
-    def normalized(self) -> "AIConfig":
-        provider = self.provider.strip().casefold() or "openai"
-        if provider not in {"openai", "openrouter"}:
-            raise ValueError("AI provider must be openai or openrouter")
-        default_model = "anthropic/claude-sonnet-4.5" if provider == "openrouter" else "gpt-5-mini"
-        model = self.model.strip() or default_model
-        return AIConfig(
-            provider=provider,
-            model=model,
-            candidate_limit=min(5000, max(10, int(self.candidate_limit))),
-            batch_size=min(20, max(1, int(self.batch_size))),
-            minimum_relevance=min(100, max(0, int(self.minimum_relevance))),
-            excerpt_chars=min(16000, max(1000, int(self.excerpt_chars))),
-            request_timeout=min(600.0, max(15.0, float(self.request_timeout))),
-            max_output_tokens=min(12000, max(256, int(self.max_output_tokens))),
-        )
-
-    def to_payload(self) -> dict:
-        return asdict(self.normalized())
-
-
-@dataclass(slots=True)
-class ResearchConfig:
-    enabled: bool = True
-    auto_build: bool = False
-    vector_backend: str = "local-hash"
-    vector_dimensions: int = 256
-    candidate_limit: int = 3000
-    result_limit: int = 200
-    excerpt_chars: int = 3600
-    entity_extraction: bool = True
-    duplicate_clustering: bool = True
-    ai_evidence_limit: int = 24
-
-    def normalized(self) -> "ResearchConfig":
-        backend = self.vector_backend.strip().casefold() or "local-hash"
-        if backend not in {"local-hash", "fastembed"}:
-            raise ValueError("research vector backend must be local-hash or fastembed")
-        return ResearchConfig(
-            enabled=bool(self.enabled),
-            auto_build=bool(self.auto_build),
-            vector_backend=backend,
-            vector_dimensions=min(1024, max(64, int(self.vector_dimensions))),
-            candidate_limit=min(20000, max(100, int(self.candidate_limit))),
-            result_limit=min(2000, max(10, int(self.result_limit))),
-            excerpt_chars=min(12000, max(800, int(self.excerpt_chars))),
-            entity_extraction=bool(self.entity_extraction),
-            duplicate_clustering=bool(self.duplicate_clustering),
-            ai_evidence_limit=min(100, max(5, int(self.ai_evidence_limit))),
-        )
-
-    def to_payload(self) -> dict:
-        return asdict(self.normalized())
+def _retired_sections(payload: dict) -> dict[str, dict]:
+    """Return a deep copy of retired project.json sections, never interpreted."""
+    import copy
+    return {key: copy.deepcopy(payload[key]) for key in RETIRED_CONFIG_SECTIONS
+            if isinstance(payload.get(key), dict)}
 
 
 @dataclass(slots=True)
@@ -441,9 +328,6 @@ class ProjectConfig:
     retry_capture_ids: list[int] = field(default_factory=list)
     retry_media_capture_ids: list[int] = field(default_factory=list)
     media: MediaConfig | dict = field(default_factory=MediaConfig)
-    analysis: AnalysisConfig | dict = field(default_factory=AnalysisConfig)
-    ai: AIConfig | dict = field(default_factory=AIConfig)
-    research: ResearchConfig | dict = field(default_factory=ResearchConfig)
     network: NetworkConfig | dict = field(default_factory=NetworkConfig)
     report: ReportConfig | dict = field(default_factory=ReportConfig)
     extract_domains: bool = False
@@ -461,6 +345,8 @@ class ProjectConfig:
     import_source: str = ""
     skip_slow_index_targets: bool = False
     index_target_minutes: float = 10.0
+    # Inert, verbatim copy of retired sections loaded from an older project.json.
+    retired_settings: dict = field(default_factory=dict)
 
     def normalized_keyword_sets(self) -> list[KeywordSetConfig]:
         sets: list[KeywordSetConfig] = []
@@ -521,12 +407,6 @@ class ProjectConfig:
         extra_params = [f"{key}={value}" for key, value in parse_cdx_parameter_lines(self.cdx_extra_params)]
         media = self.media if isinstance(self.media, MediaConfig) else MediaConfig(**self.media)
         media = media.normalized()
-        analysis = self.analysis if isinstance(self.analysis, AnalysisConfig) else AnalysisConfig(**self.analysis)
-        analysis = analysis.normalized()
-        ai = self.ai if isinstance(self.ai, AIConfig) else AIConfig(**self.ai)
-        ai = ai.normalized()
-        research = self.research if isinstance(self.research, ResearchConfig) else ResearchConfig(**self.research)
-        research = research.normalized()
         network = self.network if isinstance(self.network, NetworkConfig) else NetworkConfig(**self.network)
         network = network.normalized()
         report = self.report if isinstance(self.report, ReportConfig) else ReportConfig(**self.report)
@@ -581,9 +461,6 @@ class ProjectConfig:
             retry_capture_ids=sorted({int(value) for value in self.retry_capture_ids if int(value) > 0}),
             retry_media_capture_ids=sorted({int(value) for value in self.retry_media_capture_ids if int(value) > 0}),
             media=media,
-            analysis=analysis,
-            ai=ai,
-            research=research,
             network=network,
             report=report,
             extract_domains=bool(self.extract_domains),
@@ -601,6 +478,7 @@ class ProjectConfig:
             import_source=str(self.import_source).strip(),
             skip_slow_index_targets=bool(self.skip_slow_index_targets),
             index_target_minutes=minutes,
+            retired_settings=_retired_sections(self.retired_settings or {}),
         )
 
     def settings_for_target(self, target: str) -> dict:
@@ -635,9 +513,8 @@ class ProjectConfig:
         payload["output_dir"] = str(config.output_dir)
         payload["keyword_sets"] = [item.to_payload() for item in config.normalized_keyword_sets()]
         payload["media"] = config.media.to_payload() if isinstance(config.media, MediaConfig) else dict(config.media)
-        payload["analysis"] = config.analysis.to_payload() if isinstance(config.analysis, AnalysisConfig) else dict(config.analysis)
-        payload["ai"] = config.ai.to_payload() if isinstance(config.ai, AIConfig) else dict(config.ai)
-        payload["research"] = config.research.to_payload() if isinstance(config.research, ResearchConfig) else dict(config.research)
+        # Retired sections are written back unchanged and never interpreted.
+        payload.update(_retired_sections(payload.pop("retired_settings", None) or {}))
         payload["network"] = config.network.to_payload() if isinstance(config.network, NetworkConfig) else dict(config.network)
         payload["report"] = config.report.to_payload() if isinstance(config.report, ReportConfig) else dict(config.report)
         payload["version"] = VERSION
@@ -716,9 +593,6 @@ def project_config_from_payload(payload: dict, path: Path) -> ProjectConfig:
         saved_root = path.parent
     keyword_sets = list(payload.get("keyword_sets") or [])
     media_payload = payload.get("media") or {}
-    analysis_payload = payload.get("analysis") or {}
-    ai_payload = payload.get("ai") or {}
-    research_payload = payload.get("research") or {}
     network_payload = payload.get("network") or {}
     report_payload = payload.get("report") or {}
     loaded_page_size = int(payload.get("page_size", 100000))
@@ -847,41 +721,6 @@ def project_config_from_payload(payload: dict, path: Path) -> ProjectConfig:
             max_file_mb=float(media_payload.get("max_file_mb", 500.0)),
             preserve_paths=False,
         ),
-        analysis=AnalysisConfig(
-            forum_profile=str(analysis_payload.get("forum_profile", "auto")),
-            reconstruct_threads=bool(analysis_payload.get("reconstruct_threads", True)),
-            extract_legacy_embeds=bool(analysis_payload.get("extract_legacy_embeds", True)),
-            extractor_rules=list(analysis_payload.get("extractor_rules") or []),
-            search_external_assets=bool(analysis_payload.get("search_external_assets", False)),
-            external_domains=list(analysis_payload.get("external_domains") or []),
-            external_asset_limit=int(analysis_payload.get("external_asset_limit", 5000)),
-            duplicate_threshold=float(analysis_payload.get("duplicate_threshold", 0.90)),
-            compare_snapshots=bool(analysis_payload.get("compare_snapshots", True)),
-            build_provenance=bool(analysis_payload.get("build_provenance", True)),
-            merge_source=str(analysis_payload.get("merge_source", "")),
-        ),
-        ai=AIConfig(
-            provider=str(ai_payload.get("provider", "openai")),
-            model=str(ai_payload.get("model", "gpt-5-mini")),
-            candidate_limit=int(ai_payload.get("candidate_limit", 200)),
-            batch_size=int(ai_payload.get("batch_size", 8)),
-            minimum_relevance=int(ai_payload.get("minimum_relevance", 50)),
-            excerpt_chars=int(ai_payload.get("excerpt_chars", 5000)),
-            request_timeout=float(ai_payload.get("request_timeout", 120.0)),
-            max_output_tokens=int(ai_payload.get("max_output_tokens", 1600)),
-        ),
-        research=ResearchConfig(
-            enabled=bool(research_payload.get("enabled", True)),
-            auto_build=bool(research_payload.get("auto_build", False)),
-            vector_backend=str(research_payload.get("vector_backend", "local-hash")),
-            vector_dimensions=int(research_payload.get("vector_dimensions", 256)),
-            candidate_limit=int(research_payload.get("candidate_limit", 3000)),
-            result_limit=int(research_payload.get("result_limit", 200)),
-            excerpt_chars=int(research_payload.get("excerpt_chars", 3600)),
-            entity_extraction=bool(research_payload.get("entity_extraction", True)),
-            duplicate_clustering=bool(research_payload.get("duplicate_clustering", True)),
-            ai_evidence_limit=int(research_payload.get("ai_evidence_limit", 24)),
-        ),
         report=ReportConfig(
             outputs=list(report_payload.get("outputs", REPORT_OUTPUT_NAMES)),
             fields=dict(report_payload.get("fields") or _default_report_fields()),
@@ -923,4 +762,5 @@ def project_config_from_payload(payload: dict, path: Path) -> ProjectConfig:
         import_source=str(payload.get("import_source", "")),
         skip_slow_index_targets=bool(payload.get("skip_slow_index_targets", False)),
         index_target_minutes=float(payload.get("index_target_minutes", 10.0)),
+        retired_settings=_retired_sections(payload),
     ).normalized()

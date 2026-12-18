@@ -4,10 +4,7 @@ import base64
 import errno
 import hashlib
 import json
-import os
 import socket
-import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -304,48 +301,6 @@ class OwnerPauseRecoveryTests(unittest.TestCase):
         self.assertEqual(len(observations), 1)
         self.assertIsNone(observations[0].watchdog.thread)
         self.assertFalse(observations[0].pause_monitor.active)
-
-
-class PowerSettingUITests(unittest.TestCase):
-    def test_power_setting_load_edit_save_without_changing_worker_policy(self):
-        # Tk object finalizers must stay on their creating thread. Keep this
-        # regression isolated from the suite's later worker-pool tests.
-        if os.environ.get('SCOUT_V134_POWER_UI_CHILD') != '1':
-            name = ('tests.' + __name__ if __name__.startswith('unit.') else __name__)
-            result = subprocess.run([sys.executable, '-m', 'unittest', name+'.PowerSettingUITests', '-q'],
-                env=dict(os.environ, SCOUT_V134_POWER_UI_CHILD='1'), text=True, capture_output=True, timeout=60)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            if 'skipped=1' in result.stderr:
-                self.skipTest('Tk display unavailable')
-            return
-        import tkinter as tk
-        from archive_scout.ui.main_window import ArchiveScoutApp
-        with tempfile.TemporaryDirectory() as folder, \
-                patch('archive_scout.ui.main_window.app_support_dir', return_value=Path(folder)), \
-                patch.object(ArchiveScoutApp, 'show_welcome'):
-            try:
-                app = ArchiveScoutApp()
-            except tk.TclError as exc:
-                if 'display' in str(exc).casefold():
-                    self.skipTest(str(exc))
-                raise
-            try:
-                app.withdraw()
-                config = ProjectConfig(Path(folder), ['example.test/*'], [],
-                    workers=10, download_delay=.125, network=NetworkConfig(keep_system_awake=True)).normalized()
-                app.apply_config(config)
-                self.assertTrue(app.keep_system_awake_var.get())
-                saved = app.build_config(require_keywords=False)
-                self.assertTrue(saved.network.keep_system_awake)
-                app.keep_system_awake_var.set(False)
-                saved = app.build_config(require_keywords=False)
-                self.assertFalse(saved.network.keep_system_awake)
-                self.assertEqual((saved.workers, saved.download_delay), (10, .125))
-            finally:
-                # Use the same shutdown path as the window close action. Calling
-                # root.after_cancel for child-owned callbacks deletes their Tcl
-                # commands without removing them from the child's registry.
-                app.on_close()
 
 
 if __name__ == '__main__':

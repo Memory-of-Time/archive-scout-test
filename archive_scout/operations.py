@@ -16,8 +16,7 @@ from .cdx.indexer import index_archive
 from .cdx.parameters import cdx_query_signature, index_scopes
 from .cdx.status import text_index_status, format_index_status
 from .database.classification import classify_indexed_captures
-from .analysis.workflow import run_analysis
-from .config import KeywordSetConfig, MediaConfig, ProjectConfig, save_project_config, project_config_from_payload
+from .config import RETIRED_CONFIG_SECTIONS, KeywordSetConfig, MediaConfig, ProjectConfig, save_project_config, project_config_from_payload
 from .database.connection import open_database
 from .database.lease import guard_project
 from .database.repositories import (finish_scan_run, get_or_create_keyword_set, latest_scan_run, start_scan_run, start_operation_run, finish_operation_run, update_operation_run)
@@ -37,9 +36,7 @@ from .error_runs import ErrorRun
 from .projects.importers import import_text_folder
 from .constants import VERSION
 from .coverage import IndexCoveragePending, require_embedded_coverage, text_coverage_gaps, media_coverage_gaps, record_admission
-from .projects.merge import merge_projects
 from .reports.text import generate_index_reports, generate_reports
-from .research.index import build_research_index
 from .scanning.jobs import ScanJob
 from .scanning.rescanner import rescan_keyword_sets
 from .scanning.scoring import SCORING_RECIPE
@@ -94,8 +91,31 @@ SUPPORTED_MODES = {
     "all", "external_media_after_scan", "index", "download", "download_only", "retry_download_errors", "resume", "rescan", "retry_errors", "report", "integrity",
     "repair", "backup", "diagnostics", "import_folder",
     "media_all", "media_index", "media_download", "media_retry",
-    "analysis", "research_index", "forum_rebuild", "merge_project",
 }
+
+# Operation modes retired in Archive Scout 1.4.0. They are never dispatched;
+# historical operation_runs rows, tables and report files are left untouched.
+RETIRED_MODES = {
+    "analysis": "Archive recovery and analysis",
+    "forum_rebuild": "Forum thread rebuilding",
+    "research_index": "Research Intelligence indexing",
+    "merge_project": "Merging another Archive Scout project",
+}
+
+
+class RetiredOperation(ValueError):
+    """A discontinued operation was requested; nothing was started or changed."""
+
+    def __init__(self, mode: str):
+        self.mode = mode
+        super().__init__(retired_operation_message(mode))
+
+
+def retired_operation_message(mode: str) -> str:
+    label = RETIRED_MODES.get(mode, mode)
+    return (f"{label} ('{mode}') was retired in Archive Scout {VERSION} and is no longer available. "
+            "Nothing was started and this project was not changed. Existing tables, reports and "
+            "files created by earlier versions remain in the project folder.")
 
 RESUMABLE_MODES = {"all", "external_media_after_scan", "index", "download",
     "download_only", "retry_download_errors", "rescan", "retry_errors",
@@ -105,7 +125,10 @@ RESUMABLE_MODES = {"all", "external_media_after_scan", "index", "download",
 def _request_identity(request: dict) -> tuple[str, str]:
     settings = dict(request["settings"])
     for key in ("output_dir", "workers", "download_delay", "cdx_delay", "connect_timeout",
-                "read_timeout", "network", "report", "download_external_redirects"):
+                "read_timeout", "network", "report", "download_external_redirects",
+                # Retired 1.3.x sections never affect scope; ignoring them keeps
+                # requests saved before and after 1.4.0 comparable.
+                *RETIRED_CONFIG_SECTIONS):
         settings.pop(key, None)
     return request["mode"], json.dumps(settings, sort_keys=True)
 
@@ -628,8 +651,21 @@ def retry_capture_downloads(config, database, stop_event, callback) -> None:
                          states=("error", "pending"), capture_ids=ids, acquire_only=True, allow_partial_inventory=True)
 
 
-@guard_project
 def run_project(
+    config: ProjectConfig,
+    mode: str = "all",
+    stop_event: threading.Event | None = None,
+    callback: Callable[[ProgressEvent], None] | None = None,
+) -> dict[str, Path]:
+    # Refuse a retired operation before the project lease can create or touch
+    # anything in the project folder.
+    if mode in RETIRED_MODES:
+        raise RetiredOperation(mode)
+    return _run_project_guarded(config, mode, stop_event, callback)
+
+
+@guard_project
+def _run_project_guarded(
     config: ProjectConfig,
     mode: str = "all",
     stop_event: threading.Event | None = None,
@@ -825,36 +861,6 @@ def _run_project(config, mode, stop_event, callback, resumed_request, error_run)
             finish_operation_run(database, operation_run_id, "complete", str(path))
             database.commit()
             return {"integrity": path}
-        if mode == "analysis":
-            paths = run_analysis(config, database, stop_event, callback, forum_only=False)
-            finish_operation_run(database, operation_run_id, getattr(paths,'status','complete'), "Analysis complete" if getattr(paths,'status','complete') == 'complete' else "Analysis has unfinished external lookups")
-            database.commit()
-            return result_paths(paths)
-        if mode == "research_index":
-            summary = build_research_index(config, database, stop_event, callback)
-            report = config.output_dir / "reports" / "research_index.json"
-            import json as _json
-            report.write_text(_json.dumps(summary.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            finish_operation_run(database, operation_run_id, "complete", "Research Intelligence index complete")
-            database.commit()
-            return {"research_index": report}
-        if mode == "forum_rebuild":
-            paths = run_analysis(config, database, stop_event, callback, forum_only=True)
-            finish_operation_run(database, operation_run_id, "complete", "Forum rebuild complete")
-            database.commit()
-            return result_paths(paths)
-        if mode == "merge_project":
-            source = Path(config.analysis.normalized().merge_source).expanduser()
-            if not str(source).strip() or not source.exists():
-                raise ValueError("choose an existing Archive Scout project folder to merge")
-            if config.auto_backup and (config.output_dir / "archive_scout.sqlite3").exists():
-                create_project_backup(config.output_dir, reason="before_merge", keep=config.backup_keep)
-            summary = merge_projects(config.output_dir, source, database, stop_event, callback)
-            merge_report = config.output_dir / "reports" / "merge_summary.txt"
-            merge_report.write_text("Archive Scout project merge\n\n" + "\n".join(f"{key}: {value}" for key, value in summary.items()) + "\n", encoding="utf-8")
-            finish_operation_run(database, operation_run_id, "complete", str(merge_report))
-            database.commit()
-            return {"merge_summary": merge_report}
         if mode == "index":
             index_deferred = index_archive(config, database, stop_event, callback)
             for signature in {signature for _, _, signature in index_scopes(config)}:
@@ -1128,15 +1134,6 @@ def _run_project(config, mode, stop_event, callback, resumed_request, error_run)
             # Manual/scope-specific recovery retains the unresolved queue.
 
             paths.update(generate_media_reports(config, database))
-        if config.research.enabled and config.research.auto_build:
-            emit(callback, ProgressEvent("research_index", "Automatic Research Intelligence indexing is enabled in the Research intelligence tab. Building the optional local index…"))
-            research_summary = build_research_index(config, database, stop_event, callback)
-            research_report = config.output_dir / "reports" / "research_index.json"
-            import json as _json
-            research_report.write_text(_json.dumps(research_summary.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            paths["research_index"] = research_report
-        else:
-            emit(callback, ProgressEvent("research_index", "Automatic Research Intelligence indexing is off; use Build / refresh index in the Research intelligence tab when needed."))
         emit(callback, ProgressEvent("report", f"Reports written to {config.output_dir / 'reports'}"))
         outcomes = text_outcome_counts(database, config) if mode != 'rescan' else {'unfinished': 0, 'unavailable': 0}
         unresolved = outcomes['unfinished']

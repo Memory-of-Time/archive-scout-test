@@ -1,10 +1,10 @@
 # Architecture
 
-Archive Scout is a project-oriented desktop application. The UI is deliberately separated from the indexing, downloading, scanning, media, AI, database, and analysis engines so long-running work can persist independently of what is currently displayed.
+Archive Scout is a project-oriented desktop application. The UI is deliberately separated from the indexing, downloading, scanning, media and database engines so long-running work can persist independently of what is currently displayed.
 
 ## Project storage
 
-Each project contains `archive_scout.sqlite3`, downloaded captures, downloaded media, reports, backups, and derived exports. SQLite is the authoritative work-state store. The current schema version is 11.
+Each project contains `archive_scout.sqlite3`, downloaded captures, downloaded media, reports, backups, and derived exports. SQLite is the authoritative work-state store. The current schema version is 13.
 
 Project connections use WAL mode, normal synchronous behavior, disk-backed temporary storage, a bounded cache, memory mapping, busy timeouts, and foreign keys. Large queues are read with keyset pagination rather than large OFFSET scans.
 
@@ -26,24 +26,29 @@ External media is intentionally a second-stage pipeline after text download and 
 
 Exact Wayback lookups are bounded and rate-limited. Resolved captures enter the normal media capture table and are streamed directly to disk. Excluded/robots-blocked hosts can be short-circuited at discovery/index/download stages.
 
-## AI relevance
+## Desktop interface
 
-AI relevance is a separate analysis layer over existing deterministic matches. `ai_runs` stores the prompt/model/run metadata and `ai_results` stores one relevance result per match. The normal match score, review status, notes, tags, and scan data are not modified.
+The interface (since 1.4.0) is built with Qt for Python (PySide6, Qt Widgets) and split by responsibility:
 
-Only a bounded candidate set is sent to the configured AI provider. OpenAI and OpenRouter providers use structured output where supported. Evidence IDs and input hashes are recorded; provider output remains an AI draft, and ID validation does not establish entailment.
+- `archive_scout/ui/` holds toolkit-free modules: `preferences.py` (per-computer preferences in `preferences.json`, with a one-time read of 1.3.x `settings.json`), `project_state.py` (new-project defaults, dates, readiness checks), `operations_catalog.py` (which operation appears on which page, in plain language), `progress_model.py` (progress snapshots and the bounded activity feed), `queries.py` (read-only browsing queries and the few review/maintenance writes), `keyword_sets.py`, `worker.py` (worker bodies and outcome wording) and the existing `event_queue.py`, `dashboard.py` and `dashboard_refresh.py`. These modules import no GUI toolkit and are tested without a display.
+- `archive_scout/ui/qt/` holds the widgets: `app.py` (entry point), `shell.py` (main window, navigation, project lifecycle, notifications), `theme.py` (light/dark tokens, palette and stylesheet), `widgets.py` (shared components), `controller.py` (the engine adapter), `tasks.py` (background reads), `pages/` (one module per page) and `dialogs/`.
 
-## UI threading
+Qt owns the interface thread. `EngineController` runs `run_project` (or media-list discovery) on one worker thread and receives its events through the bounded, coalescing event queue used since 1.2; a timer drains the queue on the interface thread. Each worker body ends with exactly one terminal item. Stop sets the engine's stop event; the worker is never killed, and closing the window during an operation waits for the worker to save progress. Report snapshots use their own worker and cancellation token.
 
-Tk owns the UI thread. Operations run in worker threads and communicate using a bounded/coalescing event queue. Database connections used by workers are opened inside their owning thread. The UI never relies on subprocesses for its core research workflow.
+Browsing reads (results, history, errors, totals) run on a small thread pool with per-request generation tokens, so a slow query never blocks the window and stale results are discarded. Reads use read-only SQLite connections; review, rename, delete, ignore and resolve writes open their own short connection. Databases from an older schema are not migrated when a project is opened: the window offers an explicit, backed-up upgrade. Database connections used by workers are opened inside their owning thread.
+
+Archived content is shown only as plain text. The interface has no web engine; it opens only `https://web.archive.org` links (after a check) and project files inside the project folder.
 
 ## Safety
 
-Project merge, repair, backup, migration, export, and diagnostic operations use path containment and atomic-write patterns where applicable. The program never intentionally bypasses Wayback exclusions or robots restrictions.
+Repair, backup, restore, migration, import, export, and diagnostic operations use path containment and atomic-write patterns where applicable. The program never intentionally bypasses Wayback exclusions or robots restrictions.
 
 ## Derived work and operation ownership
 
 Selected saved-page scopes use one shared site/signature/membership/date predicate. Optional media indexing follows admitted text work. Replay clients and health observations live for the operation, surviving recovery batches. Retry decisions are current per-capture state; older category history cannot revive a newer non-retryable failure.
 
-Analysis builds connection-local disk TEMP generations, promoting valid derived rows in one main transaction. Research stores independent vector/entity recipes and document revisions; unchanged heavy inputs are not transferred into Python. Duplicate fingerprints persist across refreshes and clustering uses indexed disk state and bounded candidate buckets. Near matching remains approximate; exhaustive capture coverage is a separate contract.
-
 Domain extraction uses bundled, pinned IANA active/retired endings and public-suffix rules, with full-hostname IDNA normalization. It does not reduce hosts to site roots, query DNS, contact discovered domains or create match rows. `reports/domains.txt` is a sorted unique export of the current saved-input selection; its status file discloses missing processing independently of acquisition.
+
+## Retired in 1.4.0
+
+Archive analysis (forum rebuilding, duplicate clusters, timelines, snapshot differences, regex extraction, provenance), Research Intelligence, AI relevance and project merging were removed. `RETIRED_MODES` in `operations.py` and `RETIRED_COMMANDS` in `cli.py` refuse them with an explanation before a project is opened for writing. Their settings sections are kept verbatim in `ProjectConfig.retired_settings` and excluded from resume identity; their database tables are left untouched in schema 13.

@@ -11,7 +11,6 @@ from unittest.mock import patch
 from archive_scout.cdx.client import HttpClient, CDXRows
 from archive_scout.downloads.rate_limit import FixedRateLimiter
 from archive_scout.network.transports import TransportResponse
-from archive_scout.ui.main_window import ArchiveScoutApp
 
 
 HEADER = ['timestamp', 'original', 'mimetype', 'statuscode', 'digest', 'length']
@@ -92,30 +91,6 @@ class GUISourceContracts(unittest.TestCase):
         controller.configure('auto', 10)
         self.assertFalse(controller.automatic_due(5, visible=True, operation_active=True))
         self.assertTrue(controller.automatic_due(10, visible=True, operation_active=True))
-
-
-class GUIThemeTests(unittest.TestCase):
-    def test_dark_scroll_canvas_and_native_scaling(self):
-        import tkinter as tk
-        from archive_scout.ui.theme import DARK, apply_theme, apply_text_theme
-        from archive_scout.ui.widgets import ScrollablePage
-        try:
-            root = tk.Tk()
-        except tk.TclError:
-            self.skipTest('No desktop display available')
-        try:
-            original_scaling = float(root.tk.call('tk', 'scaling'))
-            page = ScrollablePage(root, horizontal=True)
-            page.pack(fill='both', expand=True)
-            apply_theme(root, 'dark', 1.0)
-            apply_text_theme(root, DARK)
-            self.assertEqual(page.canvas.cget('background'), DARK['bg'])
-            self.assertAlmostEqual(float(root.tk.call('tk','scaling')), original_scaling, places=2)
-        finally:
-            root.destroy()
-            del page, root
-            import gc
-            gc.collect()
 
 
 if __name__ == '__main__':

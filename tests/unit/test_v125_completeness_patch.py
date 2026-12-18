@@ -29,7 +29,7 @@ from archive_scout.events import ProgressEvent, Stopped
 from archive_scout.scanning.pending import adopt_orphaned_bodies, _orphan_candidate_batches, _scan_one, PayloadIntegrityError, scan_pending_saved
 from archive_scout.operations import finish_jobs, prepare_scan_jobs, run_project
 from archive_scout.ui.event_queue import CoalescingEventQueue
-from archive_scout.ui.main_window import ArchiveScoutApp
+from archive_scout.ui.worker import route_engine_event
 
 BODY=b'<html><title>Preserved</title><body>needle '+b'complete evidence '*200+b'</body></html>'
 CDX=base64.b32encode(hashlib.sha1(BODY).digest()).decode()
@@ -334,11 +334,11 @@ class DisplayQueue(unittest.TestCase):
         self.assertEqual(q.get_nowait(),('notices_dropped',9992))
         self.assertEqual(q.get_nowait(),('progress',9999))
     def test_gui_callback_routes_notice_separately_without_tk(self):
-        app=ArchiveScoutApp.__new__(ArchiveScoutApp);app.events=CoalescingEventQueue()
+        events=CoalescingEventQueue()
         event=ProgressEvent('download','count',detail={'attempt_outcomes':1})
-        app.on_engine_event(event);app.on_engine_event(ProgressEvent('site_issue','failure'))
-        self.assertEqual(app.events.get_nowait()[0],'notice')
-        self.assertEqual(app.events.get_nowait()[1],event)
+        route_engine_event(events,event);route_engine_event(events,ProgressEvent('site_issue','failure'))
+        self.assertEqual(events.get_nowait()[0],'notice')
+        self.assertEqual(events.get_nowait()[1],event)
         self.assertEqual(event.detail['attempt_outcomes'],1)
     def test_invalid_cadence_is_rejected_and_project_reset_drops_old_snapshot(self):
         q=CoalescingEventQueue()

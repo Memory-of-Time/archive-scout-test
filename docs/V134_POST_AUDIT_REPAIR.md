@@ -1,5 +1,7 @@
 # v1.3.4 post-audit local scan and replay repair
 
+> **Historical record.** This document describes an earlier release. Its interface (Tk) and some features it mentions — Archive analysis, Research Intelligence, AI relevance and project merging — were retired in 1.4.0. See the [README](../README.md) for current behaviour.
+
 This source-only patch retains version 1.3.4 and database schema 13. Back up
 the project database before maintenance; stop other Scout processes first.
 Do not run maintenance against an active acquisition. The project lease

@@ -1,5 +1,7 @@
 # v1.2.6 cumulative audit implementation
 
+> **Historical record.** This document describes an earlier release. Its interface (Tk) and some features it mentions — Archive analysis, Research Intelligence, AI relevance and project merging — were retired in 1.4.0. See the [README](../README.md) for current behaviour.
+
 This release builds on the supplied 25 October repository and the Completion and Throughput work. It includes the selected-scope follow-up and the subsequent confirmed audit corrections. The accompanying package is cumulative: do not apply an older patch afterward. Public version is 1.2.6, SQLite schema 11.
 
 ## Preserved contracts

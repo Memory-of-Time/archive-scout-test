@@ -4,7 +4,7 @@ Archive Scout keeps indexing, text acquisition, local scanning, media acquisitio
 
 ## Core operation handoffs
 
-- **All:** Recover local retained bodies and missing scores; resume required CDX indexing; download and scan selected text; verify the saved-body scan; write text reports; optionally continue the selected media phase; optionally rebuild Research.
+- **All:** Recover local retained bodies and missing scores; resume required CDX indexing; download and scan selected text; verify the saved-body scan; write text reports; optionally continue the selected media phase.
 - **Resume:** Restore the latest unfinished acquisition, indexing, scanning or media request, including its saved targets, dates, keyword sets and media selection. Acquisition-only remains acquisition-only. Distinct earlier unfinished requests remain checkpointed; completing an intervening task makes the earlier request resumable again. Reports and maintenance do not replace acquisition intent. Current transport, pacing, report and redirect controls remain adjustable.
 - **Download and scan:** Reuse complete inventory; finish any missing required index coverage before replay requests, score retained text, verify scan coverage, and write reports.
 - **Download only:** Index and acquire text without scoring; if embedded media is enabled, parse retained bodies locally for discovery without creating keyword scan jobs. Finish required media indexing before acquiring selected media. Report unresolved work independently.
@@ -14,11 +14,11 @@ Archive Scout keeps indexing, text acquisition, local scanning, media acquisitio
 - **Media only:** Media-index, media-download and media-retry operate without requiring an ordinary text scan and report their own unfinished selection.
 - **Report (idle):** Regenerates available scan/index and media reports. Does not index, download or rescan. If no index or scan exists, writes an honest empty inventory summary.
 
-Other analysis, research, hitlist, import, repair, integrity, backup and maintenance operations remain independent. Completed scan evidence is **not revoked** by an export permission, storage or formatting failure.
+Hitlist, import, repair, integrity, backup and maintenance operations remain independent. Archive analysis, Research Intelligence, AI relevance and project merging were retired in 1.4.0; their modes stop with an explanation before the project is touched. Completed scan evidence is **not revoked** by an export permission, storage or formatting failure.
 
 ## Redirect policy and phase admission
 
-With **Follow archived redirects during text acquisition** off, the first HTTP
+With **Follow archived redirects, including to other websites** (Acquire) off, the first HTTP
 301/302/303/307/308 response excludes that capture immediately. No destination
 request, redirect-body parsing, fallback replay or automatic retry follows.
 This includes same-site, canonical and timestamp redirects. The capture remains
@@ -44,12 +44,12 @@ failures while the process runs. Permanent archive unavailability, deleted local
 files and disk failure remain explicit incomplete/error outcomes. Resumability
 preserves obligations; it cannot make unavailable archive content exist.
 
-## Write report now (Reports tab)
+## Write a report snapshot now (Reports page)
 
 This action works while a normal operation is idle, indexing, downloading, scanning or stopping. It does not use the exclusive mutating-operation lock, invoke the normal operation runner, or alter the main Stop event. It reads a single committed SQLite WAL snapshot using a separate read-only connection, bounded per-connection cache, and private disk-backed TEMP tables for link aggregation. It streams report rows rather than materializing the project's matches in memory.
 
-- The active worker's captured project path is used while it runs, even if an editable path field changes.
-- The report worker has a separate cancellation token; it never starts scans, indexing, downloading, AI or analysis.
+- The running operation's project configuration is used while it runs, even if settings are edited in the window.
+- The report worker has a separate cancellation token; it never starts scans, indexing or downloading.
 - Snapshots are written under `reports/manual/<UTC timestamp>-<unique id>/`, with rendered output files under `reports/` in that folder and an inspectable `manifest.json` at the top.
 - A report is published by renaming the completed private staging folder. A cancelled or failed export leaves ordinary `reports/` outputs alone and never publishes a partial snapshot.
 - A dedicated file lock permits one snapshot per project across application processes; it is **not** the mutating-operation lock, so downloads and scans can continue.
@@ -62,7 +62,7 @@ Historical scan regeneration uses the same worker with an explicitly selected sc
 
 `archive-scout run project.json --mode <mode> --format json` returns `status: complete` or `status: incomplete` (with an incomplete exit code) based on the actual operation row, not just whether a report file was written. JSONL similarly distinguishes an `incomplete` final result. Existing Python callers receive a dictionary-compatible mapping of paths with `.status` and `.message` properties; no stored schema migration is required.
 
-A finished download pass may include confirmed missing captures, explicit Wayback exclusions, or robots-blocked captures. They retain their capture/error evidence and are named as **unavailable**, without requiring Resume. Unknown failures, plain HTTP 403, size-limit refusals, local errors, incomplete payloads and unproven indexing remain unfinished. GUI dialogs and CLI JSON/JSONL include the operation's explanation. The report snapshot's stricter `complete` flag still stays false when unavailable failures lack acquired/scanned evidence; its counts separately identify unavailable text/media captures.
+A finished download pass may include confirmed missing captures, explicit Wayback exclusions, or robots-blocked captures. They retain their capture/error evidence and are named as **unavailable**, without requiring Resume. Unknown failures, plain HTTP 403, size-limit refusals, local errors, incomplete payloads and unproven indexing remain unfinished. The window's finish message, the activity feed and CLI JSON/JSONL include the operation's explanation. The report snapshot's stricter `complete` flag still stays false when unavailable failures lack acquired/scanned evidence; its counts separately identify unavailable text/media captures.
 
 With the Summary report and its index-coverage field enabled, `reports/indexing_status.tsv` lists every selected text target, its unfinished scopes, and last recorded reasons. The live indexing queue also shows remaining, retrying, cooling and deferred target counts. Retry time excludes turns behind other targets. Text/media payload recovery allows complete fair sweeps up to the configured no-progress attempt allowance; saved cooldowns do not expire that allowance before an attempt. Persistent 429/503 gate rules and explicit request pacing still apply.
 
@@ -70,15 +70,13 @@ Resumability preserves saved scan results including zero-hit documents, download
 
 ## Domains and corrected scan recipes
 
-Enable **Extract domains** in Reports, or set `extract_domains: true` in project.json. CLI initialization accepts `--extract-domains`. Scan/Rescan processes all selected eligible bodies, including keyword nonmatches and exclusions. Report-only exports committed domain results without scanning or fetching. Acquisition-only runs process this requested local consumer without creating a keyword scan. Output is one `*.full.hostname/*` per line in `reports/domains.txt`, including separate apex, www and other subdomains when observed. No new target is enqueued.
+Enable **Collect every domain mentioned in preserved pages** in Reports (advanced options), or set `extract_domains: true` in project.json. CLI initialization accepts `--extract-domains`. Scan/Rescan processes all selected eligible bodies, including keyword nonmatches and exclusions. Report-only exports committed domain results without scanning or fetching. Acquisition-only runs process this requested local consumer without creating a keyword scan. Output is one `*.full.hostname/*` per line in `reports/domains.txt`, including separate apex, www and other subdomains when observed. No new target is enqueued.
 
 First enablement backfills available eligible saved bodies; missing or changed inputs remain unresolved. Existing valid extraction checkpoints prevent repeated reads. Domain detection is high recall: a filename such as `version.py` is also domain-like because `.py` is a real ending. No offline recognizer can prove historical registration or recover arbitrary encrypted JavaScript.
 
-Old single-rule scans unaffected by the scoring corrections can be adopted after their scope checks. Potentially affected multi-rule scans stay historical while a new scoring generation processes retained inputs; this one-time local work fixes demonstrated label/proximity errors without downloading them again. Explicit saved research choices remain intact; omitted auto-research now consistently defaults off.
+Old single-rule scans unaffected by the scoring corrections can be adopted after their scope checks. Potentially affected multi-rule scans stay historical while a new scoring generation processes retained inputs; this one-time local work fixes demonstrated label/proximity errors without downloading them again.
 
-## Optional Research Intelligence and bounded CDX turns
-
-In **Research intelligence**, leave **Automatically build research index after scans (optional)** unchecked to finish normal scanning and reports without building vectors, entities, duplicate clusters or relationships. This is the default for new and example projects. An existing saved `research.auto_build: true` remains an explicit opt-in; uncheck it and save or run the project to change that choice. **Build / refresh index**, CLI `research-index`, and Research search remain independent of the automatic setting. Search needs an index that has already been built.
+## Bounded CDX turns
 
 CDX reads now check an active response deadline based on the CDX client's read timeout (normally capped at 120 seconds). This clock begins after request pacing, and does not change replay-download duration or the shared 429/503 gate. A failed or timed-out body never advances a cursor. Checks occur between reads, so an outstanding blocking read may extend the observed turn; this is not an instantaneous cancellation guarantee. Incomplete transport bodies return to the checkpoint scheduler instead of repeating the same broad query through every endpoint and format. Failed urllib3 responses close without draining an unwanted body.
 

@@ -15,7 +15,7 @@ from archive_scout.database.repositories import (
     upsert_capture, upsert_document, save_match,
 )
 from archive_scout.reports.text import generate_reports
-from archive_scout.ui.main_window import enforce_active_keyword_set_selection, save_keyword_editor_state
+from archive_scout.ui.keyword_sets import enforce_active_keyword_set_selection, save_keyword_editor_state
 from archive_scout.utils import hash_text
 
 class FeatureRestorationTests(unittest.TestCase):

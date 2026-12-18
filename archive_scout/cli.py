@@ -10,14 +10,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
 
-from .ai.relevance import run_ai_review
-from .ai.settings import resolve_provider_settings
-from .config import AIConfig, ProjectConfig, ResearchConfig, load_project_config
+from .config import ProjectConfig, load_project_config
 from .constants import VERSION
 from .events import ProgressEvent, Stopped
-from .operations import SUPPORTED_MODES, IncompleteCoverage, is_recoverable_pause, run_project
-from .research.ai import run_grounded_answer
-from .research.search import search_research
+from .operations import (RETIRED_MODES, SUPPORTED_MODES, IncompleteCoverage, RetiredOperation,
+                         is_recoverable_pause, retired_operation_message, run_project)
 
 EXIT_OK = 0
 EXIT_FAILURE = 1
@@ -26,7 +23,17 @@ EXIT_DEFERRED = 3
 EXIT_INCOMPLETE = 4
 EXIT_INTERRUPTED = 130
 FORMATS = ("text", "json", "jsonl")
-COMMANDS = {"run", "status", "search", "results", "errors", "ai-review", "research", "research-index", "init", "discover-urls", "scan-repair"}
+COMMANDS = {"run", "status", "results", "errors", "init", "discover-urls", "scan-repair"}
+# Commands and options retired in 1.4.0 with Archive analysis, Research
+# Intelligence and AI relevance. They are recognized only to fail explicitly
+# (exit status 2) rather than being silently reinterpreted or repurposed.
+RETIRED_COMMANDS = {
+    "ai-review": "AI relevance review",
+    "research": "Research Intelligence evidence search and AI synthesis",
+    "research-index": "Research Intelligence indexing",
+    "search": "Research Intelligence search",
+}
+RETIRED_INIT_OPTIONS = ("--ai-provider", "--ai-model", "--research-backend", "--auto-research", "--no-auto-research")
 
 
 def _json_default(value: object):
@@ -87,7 +94,7 @@ def _status(config: ProjectConfig) -> dict[str, Any]:
         payload["database"] = True
         payload["captures"] = _count_states(database, "captures")
         payload["media_captures"] = _count_states(database, "media_captures")
-        for table, key in (("documents", "documents"), ("document_matches", "matches"), ("errors", "errors"), ("research_vectors", "research_documents")):
+        for table, key in (("documents", "documents"), ("document_matches", "matches"), ("errors", "errors")):
             if _table_exists(database, table):
                 payload[key] = int(database.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
         if _table_exists(database, "operation_runs"):
@@ -202,11 +209,6 @@ def build_parser() -> argparse.ArgumentParser:
     status = sub.add_parser("status", help="Read project/queue status without modifying it")
     _add_project(status)
 
-    search = sub.add_parser("search", help="Read-only Research Intelligence search")
-    _add_project(search)
-    search.add_argument("--query", required=True)
-    search.add_argument("--limit", type=int, default=100)
-
     results = sub.add_parser("results", help="Read deterministic scan results")
     _add_project(results)
     results.add_argument("--scan-run", type=int)
@@ -224,21 +226,6 @@ def build_parser() -> argparse.ArgumentParser:
     action.add_argument("--list", action="store_true", help="List scan runs and repair checkpoints")
     repair.add_argument("--restart", action="store_true", help="Explicitly restart a repair pass")
 
-    ai = sub.add_parser("ai-review", help="Run AI relevance review for deterministic report matches")
-    _add_project(ai)
-    ai.add_argument("--query", default="Identify and rank the strongest evidence relevant to this research project.", help="What you are researching")
-    ai.add_argument("--scan-run", type=int)
-    ai.add_argument("--limit", type=int, default=50)
-
-    research = sub.add_parser("research", help="Search the evidence index, optionally with grounded AI synthesis")
-    _add_project(research)
-    research.add_argument("--query", required=True)
-    research.add_argument("--limit", type=int, default=100)
-    research.add_argument("--ai", action="store_true", help="Add a citation-grounded provider review")
-
-    research_index = sub.add_parser("research-index", help="Build/refresh the local Research Intelligence index")
-    _add_project(research_index)
-
     init = sub.add_parser("init", help="Create project.json without opening the GUI")
     init.add_argument("project", type=Path)
     init.add_argument("--output-dir", type=Path)
@@ -246,12 +233,7 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--keyword", action="append", default=[])
     init.add_argument("--from-year", type=int, default=2000)
     init.add_argument("--to-year", type=int, default=datetime.now().year)
-    init.add_argument("--ai-provider", choices=("openai", "openrouter"), default="openai")
-    init.add_argument("--ai-model", default="")
-    init.add_argument("--research-backend", choices=("local-hash", "fastembed"), default="local-hash")
-    init.add_argument("--auto-research", action="store_true", help="Build Research Intelligence after scans")
     init.add_argument("--extract-domains", action="store_true", help="Write an independent full-hostname domains report")
-    init.add_argument("--no-auto-research", action="store_true", help="Do not build Research Intelligence automatically after normal scans")
     init.add_argument("--format", choices=FORMATS, default="text")
     return parser
 
@@ -359,43 +341,39 @@ def _run_command(args: argparse.Namespace) -> int:
             stop_event.set()
 
 
-def _ai_review(args: argparse.Namespace) -> int:
-    config = _load(args.project)
-    # Credentials remain external. Resolving settings validates the configured
-    # provider and returns the environment-backed key without ever printing it.
-    settings = resolve_provider_settings(config.ai.provider, config.ai.model, config.ai.request_timeout)
-    database_path = config.output_dir / "archive_scout.sqlite3"
-    if not database_path.is_file():
-        raise ValueError("project database does not exist")
-    database = sqlite3.connect(database_path)
-    database.row_factory = sqlite3.Row
-    try:
-        scan_run = args.scan_run
-        if scan_run is None:
-            row = database.execute("SELECT id FROM scan_runs ORDER BY id DESC LIMIT 1").fetchone()
-            if not row:
-                raise ValueError("project contains no scan run")
-            scan_run = int(row[0])
-        # Limit is an automation convenience: use a temporary in-memory config
-        # value rather than persisting it to project.json.
-        config.ai.candidate_limit = max(1, min(5000, int(args.limit)))
-        stop_event = threading.Event()
-        run_id = run_ai_review(config, database, int(scan_run), args.query, settings.api_key, stop_event)
-        payload = {"status": "complete", "ai_run_id": run_id, "scan_run_id": scan_run, "provider": settings.provider, "model": settings.model}
-        if args.format in {"json", "jsonl"}:
-            _print_json({"type": "complete", "data": payload} if args.format == "jsonl" else payload)
-        else:
-            print(f"AI review complete: run {run_id}")
-        return EXIT_OK
-    finally:
-        database.close()
+def _retired_usage(argv: list[str]) -> str | None:
+    """Explain a retired command, mode or option instead of reinterpreting it."""
+    if not argv:
+        return None
+    command = argv[0]
+    if command in RETIRED_COMMANDS:
+        return (f"'{command}' ({RETIRED_COMMANDS[command]}) was retired in Archive Scout {VERSION}. "
+                "Use 'results' for deterministic scan results; no project was changed.")
+    if command == "run":
+        for index, value in enumerate(argv):
+            mode = value.split("=", 1)[1] if value.startswith("--mode=") else (
+                argv[index + 1] if value == "--mode" and index + 1 < len(argv) else None)
+            if mode in RETIRED_MODES:
+                return retired_operation_message(mode)
+    if command == "init":
+        for value in argv[1:]:
+            option = value.split("=", 1)[0]
+            if option in RETIRED_INIT_OPTIONS:
+                return (f"option {option} configured a feature retired in Archive Scout {VERSION}; "
+                        "remove it from the command. No project file was written.")
+    return None
 
 
 def cli_main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    # Backward compatibility with the original one-command CLI.
-    if argv and argv[0] not in COMMANDS and not argv[0].startswith("-"):
+    # Backward compatibility with the original one-command CLI. Retired
+    # commands are recognized first so they are never treated as a project path.
+    if argv and argv[0] not in COMMANDS and argv[0] not in RETIRED_COMMANDS and not argv[0].startswith("-"):
         argv.insert(0, "run")
+    retired = _retired_usage(argv)
+    if retired:
+        print(f"archive-scout: {retired}", file=sys.stderr)
+        return EXIT_USAGE
     parser = build_parser()
     try:
         args = parser.parse_args(argv)
@@ -410,8 +388,6 @@ def cli_main(argv: list[str] | None = None) -> int:
                 keywords=list(args.keyword),
                 from_year=int(args.from_year),
                 to_year=int(args.to_year),
-                ai=AIConfig(provider=args.ai_provider, model=args.ai_model),
-                research=ResearchConfig(vector_backend=args.research_backend, auto_build=args.auto_research and not args.no_auto_research),
                 extract_domains=args.extract_domains,
             ).normalized()
             project_path.parent.mkdir(parents=True, exist_ok=True)
@@ -471,55 +447,13 @@ def cli_main(argv: list[str] | None = None) -> int:
             else:
                 print(json.dumps(data, indent=2, ensure_ascii=False, default=_json_default))
             return EXIT_OK
-        if args.command == "search":
-            database = _readonly_database(config)
-            if database is None:
-                raise ValueError("project database does not exist")
-            try:
-                items = [item.to_dict() for item in search_research(config, database, args.query, args.limit, save_query=False)]
-            finally:
-                database.close()
-            _output_collection(args.format, "results", items)
-            return EXIT_OK
-        if args.command == "research-index":
-            args.mode = "research_index"
-            return _run_command(args)
-        if args.command == "research":
-            if args.ai:
-                database_path = config.output_dir / "archive_scout.sqlite3"
-                if not database_path.is_file():
-                    raise ValueError("project database does not exist")
-                database = sqlite3.connect(database_path)
-                database.row_factory = sqlite3.Row
-                try:
-                    answer = run_grounded_answer(config, database, args.query)
-                    data = answer.to_dict()
-                finally:
-                    database.close()
-                if args.format == "json":
-                    _print_json(data)
-                elif args.format == "jsonl":
-                    _print_json({"type": "answer", "data": data})
-                else:
-                    print(data["answer"])
-                    for claim in data["claims"]:
-                        print(f"- {claim['text']} [documents {','.join(map(str, claim['support_ids']))}]")
-                return EXIT_OK
-            database = _readonly_database(config)
-            if database is None:
-                raise ValueError("project database does not exist")
-            try:
-                items = [item.to_dict() for item in search_research(config, database, args.query, args.limit, save_query=False)]
-            finally:
-                database.close()
-            _output_collection(args.format, "results", items)
-            return EXIT_OK
-        if args.command == "ai-review":
-            return _ai_review(args)
         parser.error("unknown command")
         return EXIT_USAGE
     except KeyboardInterrupt:
         return EXIT_INTERRUPTED
+    except RetiredOperation as exc:
+        print(f"archive-scout: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     except (ValueError, FileNotFoundError, json.JSONDecodeError) as exc:
         print(f"archive-scout: {exc}", file=sys.stderr)
         return EXIT_USAGE

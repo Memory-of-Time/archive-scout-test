@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from archive_scout.config import AnalysisConfig, ProjectConfig
+from archive_scout.config import ProjectConfig
 from archive_scout.database.connection import open_database
 from archive_scout.operations import run_project
 from archive_scout.projects.backups import create_project_backup, restore_project_backup
@@ -36,27 +36,18 @@ class V3ProjectSafetyTests(unittest.TestCase):
             self.assertGreater(package.stat().st_size, 0)
             database.close()
 
-    def test_project_merge_creates_automatic_safety_backup(self) -> None:
+    def test_retired_project_merge_is_refused_without_creating_anything(self) -> None:
+        from archive_scout.operations import RetiredOperation
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            destination = root / "destination"
-            source = root / "source"
-            source.mkdir()
-            config = ProjectConfig(
-                output_dir=destination,
-                targets=[],
-                keywords=[],
-                analysis=AnalysisConfig(merge_source=str(source)),
-                auto_backup=True,
-                backup_keep=4,
-            )
-            with patch("archive_scout.operations.create_project_backup") as backup, patch(
-                "archive_scout.operations.merge_projects", return_value={"documents": 0}
-            ):
-                paths = run_project(config, mode="merge_project")
-            backup.assert_called_once_with(destination.resolve(), reason="before_merge", keep=4)
-            self.assertTrue(paths["merge_summary"].exists())
-
+            destination = Path(temp) / "destination"
+            config = ProjectConfig(output_dir=destination, targets=[], keywords=[],
+                                   retired_settings={"analysis": {"merge_source": str(Path(temp) / "source")}},
+                                   auto_backup=True, backup_keep=4)
+            with patch("archive_scout.operations.create_project_backup") as backup:
+                with self.assertRaisesRegex(RetiredOperation, "Merging another Archive Scout project"):
+                    run_project(config, mode="merge_project")
+            backup.assert_not_called()
+            self.assertFalse(destination.exists())
 
 if __name__ == "__main__":
     unittest.main()

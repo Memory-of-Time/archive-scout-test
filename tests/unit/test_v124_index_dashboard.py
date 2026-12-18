@@ -6,15 +6,12 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from archive_scout.config import ProjectConfig
 from archive_scout.cdx.parameters import cdx_query_signature, cdx_query_signatures
 from archive_scout.cdx.indexer import _adopt_compatible_range_coverage, uncovered_index_ranges
 from archive_scout.database.connection import open_database
 from archive_scout.database.repositories import get_or_create_target, upsert_capture
-from archive_scout.ui.dashboard_refresh import DashboardRefreshController
-from archive_scout.ui.main_window import ArchiveScoutApp
 
 
 class IndexingIdentityTests(unittest.TestCase):
@@ -96,65 +93,6 @@ class IndexingIdentityTests(unittest.TestCase):
                 self.assertEqual(tuple(plan),('{"pending":["resumekey"]}',0,100))
             finally:
                 db.close()
-
-
-class DashboardManualTests(unittest.TestCase):
-    def test_real_app_refresh_does_not_require_nonexistent_project_identity(self):
-        """A lightweight UI fake must not mask missing ArchiveScoutApp methods."""
-        class Var:
-            def __init__(self, value=''): self.value=value
-            def get(self): return self.value
-            def set(self, value): self.value=value
-        class Events:
-            def __init__(self): self.calls=[]
-            def put(self, event): self.calls.append(event)
-        class ThreadStub:
-            def __init__(self, target, **_kwargs): self.target=target
-            def start(self): self.target()
-        class FakeApp:
-            def __init__(self):
-                self.output_var=Var('/tmp/scout-dashboard-hotfix')
-                self.dashboard_project_var=Var()
-                self.dashboard_last_refresh_var=Var()
-                self.dashboard_refresh=DashboardRefreshController(mode='auto')
-                self.events=Events()
-            # Intentionally NO project_identity() method: actual Tk app lacks it.
-        app=FakeApp()
-        for manual in (True, False):
-            app.dashboard_refresh.switch_project()
-            with patch('archive_scout.ui.main_window.threading.Thread', ThreadStub), \
-                 patch('archive_scout.ui.main_window.read_dashboard_counts', return_value={'captures': 10}):
-                ArchiveScoutApp.refresh_dashboard(app, manual=manual)
-            self.assertEqual(app.events.calls[-1][0], 'dashboard')
-            self.assertIn('Refreshing', app.dashboard_last_refresh_var.get())
-
-    def test_explicit_refresh_has_generous_deadline_without_polling(self):
-        class Var:
-            def __init__(self,value): self.v=value
-            def get(self): return self.v
-            def set(self,value): self.v=value
-        class Events:
-            def __init__(self): self.calls=[]
-            def put(self,value): self.calls.append(value)
-        class ThreadStub:
-            def __init__(self,target,**kwargs): self.target=target
-            def start(self): self.target()
-        class FakeApp:
-            def __init__(self):
-                self.project_restore_identity=None
-                self.output_var=Var('/tmp/archive-scout-v124-test')
-                self.dashboard_project_var=Var('')
-                self.dashboard_last_refresh_var=Var('')
-                self.dashboard_refresh=DashboardRefreshController(mode='manual')
-                self.events=Events()
-            def project_identity(self): return 'test'
-        app=FakeApp()
-        with patch('archive_scout.ui.main_window.threading.Thread',ThreadStub), \
-             patch('archive_scout.ui.main_window.read_dashboard_counts',return_value={'captures':10}) as reader:
-            ArchiveScoutApp.refresh_dashboard(app,manual=True)
-            self.assertEqual(reader.call_args.kwargs['max_query_seconds'],20.0)
-            self.assertEqual(app.events.calls[0][0],'dashboard')
-            self.assertIn('Refreshing',app.dashboard_last_refresh_var.get())
 
 
 if __name__=='__main__': unittest.main()

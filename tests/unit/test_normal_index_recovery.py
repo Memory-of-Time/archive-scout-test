@@ -15,7 +15,6 @@ from archive_scout.database.connection import open_database
 from archive_scout.database.repositories import get_or_create_target, upsert_captures
 from archive_scout.events import Stopped
 from archive_scout.operations import run_project
-from archive_scout.projects.merge import merge_projects
 from archive_scout.reports.text import generate_index_reports
 from archive_scout.utils import utc_now
 
@@ -147,7 +146,7 @@ class NormalInventoryTests(unittest.TestCase):
         self.assertEqual(requested.call_count, 200)
         self.assertEqual(self.db.execute("SELECT SUM(complete) FROM index_coverage").fetchone()[0], 200)
 
-    def test_conflict_observations_survive_repeated_upsert_and_merge(self):
+    def test_conflict_observations_survive_repeated_upsert(self):
         a = get_or_create_target(self.db, "*.a.example/*")
         b = get_or_create_target(self.db, "a.example/*")
         sig = cdx_query_signature(self.cfg)
@@ -158,13 +157,6 @@ class NormalInventoryTests(unittest.TestCase):
         expected = [("*.a.example/*", "A"), ("a.example/*", "B")]
         self.assertEqual(list(map(tuple, self.db.execute(query))), expected)
         self.assertEqual(self.db.execute("SELECT count(*) FROM captures").fetchone()[0], 1)
-        dest = self.root / "merge"
-        out = open_database(dest)
-        try:
-            merge_projects(dest, self.root, out)
-            self.assertEqual(list(map(tuple, out.execute(query))), expected)
-        finally:
-            out.close()
 
     def test_routing_checkpoint_and_inventory_cache_follow_old_row_edits(self):
         a = get_or_create_target(self.db, "*.a.example/*")

@@ -1,8 +1,5 @@
 import io
 import json
-import os
-import subprocess
-import sys
 from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -257,46 +254,3 @@ class MediaDiscoveryTests(unittest.TestCase):
         self.assertFalse(matches_media("https://example.test/stream.m3u8", "video/mp4", "videos"))
         self.assertFalse(matches_media("https://example.test/code.ts", "text/plain", "videos"))
         self.assertFalse(matches_media("https://example.test/audio.mp4", "audio/mp4", "videos"))
-
-    def test_native_dialog_browses_and_selects_media_type(self):
-        # Tk objects must be collected in their creating thread. Isolate this
-        # GUI check from the CDX worker threads in the rest of the suite.
-        marker = "ARCHIVE_SCOUT_TEST_MEDIA_DIALOG_CHILD"
-        if os.environ.get(marker) != "1":
-            result = subprocess.run([
-                sys.executable, "-m", "unittest", "-v",
-                "tests.unit.test_v133_media_discovery.MediaDiscoveryTests.test_native_dialog_browses_and_selects_media_type",
-            ], env={**os.environ, marker: "1"}, capture_output=True, text=True, timeout=20)
-            output = result.stdout + result.stderr
-            self.assertEqual(result.returncode, 0, output)
-            if "skipped 'Tk display unavailable" in output:
-                self.skipTest("Tk display unavailable")
-            return
-        import tkinter as tk
-        from archive_scout.ui.media_discovery_dialog import MediaDiscoveryDialog
-
-        try:
-            root = tk.Tk()
-        except tk.TclError as exc:
-            self.skipTest(f"Tk display unavailable: {exc.args[0].splitlines()[0]}")
-        self.addCleanup(root.destroy)
-        root.withdraw()
-        errors = []
-
-        def select():
-            dialog = next(child for child in root.winfo_children() if isinstance(child, MediaDiscoveryDialog))
-            try:
-                dialog.browse()
-                dialog.kind.set("images")
-                self.assertEqual(dialog.source.get(), str(self.domains))
-                dialog.ok()
-            except Exception as exc:
-                errors.append(exc)
-                dialog.cancel()
-
-        with patch("archive_scout.ui.media_discovery_dialog.filedialog.askopenfilename",
-                   return_value=str(self.domains)):
-            root.after(100, select)
-            dialog = MediaDiscoveryDialog(root, ("", "", "1996", "2026"))
-        self.assertFalse(errors)
-        self.assertEqual(dialog.result, (self.domains, "images", "1996", "2026"))

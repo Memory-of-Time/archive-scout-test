@@ -1,5 +1,7 @@
 # Archive Scout v1.3.4 follow-up validation
 
+> **Historical record.** This document describes an earlier release. Its interface (Tk) and some features it mentions — Archive analysis, Research Intelligence, AI relevance and project merging — were retired in 1.4.0. See the [README](../README.md) for current behaviour.
+
 13 December 2026 · Version 1.3.4 · Schema 13
 
 ## Scope and application

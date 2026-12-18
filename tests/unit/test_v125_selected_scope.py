@@ -10,7 +10,7 @@ from unittest.mock import patch, Mock
 from archive_scout.cdx.client import HttpClient, CDXRows, TransientRequestError
 from archive_scout.cdx.indexer import save_coverage_state
 from archive_scout.cdx.parameters import cdx_query_signature
-from archive_scout.config import ProjectConfig, MediaConfig, NetworkConfig, ResearchConfig
+from archive_scout.config import ProjectConfig, MediaConfig, NetworkConfig
 from archive_scout.coverage import IndexCoveragePending, require_embedded_coverage
 from archive_scout.database.connection import open_database
 from archive_scout.database.repositories import (get_or_create_target, get_or_create_media_target,
@@ -33,7 +33,6 @@ class SelectedScopeTests(unittest.TestCase):
         self.cfg = ProjectConfig(self.root, ['example.org/*'], ['needle'],
             from_date='2008', to_date='2008', cdx_collapses=[],
             cdx_delay=0, download_delay=0, workers=2,
-            research=ResearchConfig(auto_build=False),
             network=NetworkConfig(trust_environment=False),
             media=MediaConfig(enabled=True, discover_embedded=True,
                               allow_external_embeds=True)).normalized()

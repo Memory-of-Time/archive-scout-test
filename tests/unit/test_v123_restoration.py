@@ -1,12 +1,9 @@
 from __future__ import annotations
 
 import hashlib
-import gc
 import json
 import os
 import tempfile
-import subprocess
-import sys
 import threading
 import unittest
 from pathlib import Path
@@ -255,139 +252,6 @@ class MigrationRestorationTests(unittest.TestCase):
                 self.assertEqual(counts['documents'],1)
             finally:
                 database.close()
-
-
-class GuiRestorationTests(unittest.TestCase):
-    def _desktop_test_in_child(self):
-        if os.environ.get('ARCHIVE_SCOUT_GUI_TEST_CHILD') == '1':
-            return False
-        # Isolate Tcl lifetime from the HTTP fault tests' worker threads.
-        gc.collect()
-        environment = dict(os.environ, ARCHIVE_SCOUT_GUI_TEST_CHILD='1')
-        test_name = 'tests.unit.test_v123_restoration.GuiRestorationTests.' + self._testMethodName
-        result = subprocess.run([sys.executable, '-m', 'unittest', test_name, '-v'],
-            cwd=Path(__file__).resolve().parents[2], env=environment,
-            text=True, capture_output=True, timeout=60)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        if 'skipped=1' in result.stderr:
-            self.skipTest('No desktop display available')
-        gc.collect()
-        return True
-
-    def test_resume_allows_engine_to_restore_an_operation_without_keywords(self):
-        if self._desktop_test_in_child():
-            return
-        import tkinter as tk
-        from archive_scout.ui.main_window import ArchiveScoutApp, MODE_LABELS
-
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            with patch('archive_scout.ui.main_window.app_support_dir', return_value=root), patch.object(ArchiveScoutApp, 'show_welcome'):
-                try:
-                    app = ArchiveScoutApp()
-                except tk.TclError as exc:
-                    if 'display' in str(exc).casefold():
-                        self.skipTest(str(exc))
-                    raise
-                try:
-                    app.withdraw()
-                    app.apply_config(ProjectConfig(root, ['example.org/*'], []).normalized())
-                    with self.assertRaisesRegex(ValueError, 'keyword set'):
-                        app.build_config()
-                    app.mode_var.set(next(label for label, mode in MODE_LABELS.items() if mode == 'resume'))
-                    with patch.object(app, 'run_worker') as worker, patch('archive_scout.ui.main_window.messagebox.showerror') as showerror:
-                        app.start_button.invoke()
-                        showerror.assert_not_called()
-                        self.assertIsNotNone(app.worker_thread)
-                        app.worker_thread.join(timeout=3)
-                        worker.assert_called_once()
-                    config, mode = worker.call_args.args
-                    self.assertEqual(mode, 'resume')
-                    self.assertEqual(config.selected_keyword_sets(), [])
-                finally:
-                    app.destroy()
-
-    def test_all_pages_config_hitlist_theme_borders_and_readonly_evidence(self):
-        if self._desktop_test_in_child():
-            return
-        import tkinter as tk
-        from archive_scout.ui.main_window import ArchiveScoutApp
-        with tempfile.TemporaryDirectory() as temp:
-            with patch('archive_scout.ui.main_window.app_support_dir',return_value=Path(temp)),patch.object(ArchiveScoutApp,'show_welcome'):
-                try:
-                    app=ArchiveScoutApp()
-                except tk.TclError as exc:
-                    if 'display' in str(exc).casefold():
-                        self.skipTest(str(exc))
-                    raise
-                try:
-                    app.withdraw(); app.update_idletasks()
-                    app.hitlist_text.insert('1.0','needle\nother')
-                    app.dashboard_refresh_mode_var.set('manual')
-                    app.dashboard_eta_enabled_var.set(True)
-                    config=app.build_config(False)
-                    self.assertEqual(config.hitlist_keywords,['needle','other'])
-                    self.assertTrue(config.dashboard_eta_enabled)
-                    self.assertNotIn('adaptive_rate_limiting',config.to_payload())
-                    config.text_collapse_scope='year'
-                    config.output_dir=Path(temp)
-                    config.download_external_redirects=True
-                    config.read_timeout=91
-                    config.user_agent='saved-project-agent'
-                    config.network.connection_retry_seconds=7
-                    config.network.diagnostics=False
-                    config.ai.request_timeout=73
-                    config.research.candidate_limit=321
-                    app.apply_config(config)
-                    saved=app.build_config(False)
-                    self.assertEqual(saved.text_collapse_scope,'year')
-                    self.assertTrue(saved.download_external_redirects)
-                    self.assertEqual(saved.read_timeout,91)
-                    self.assertEqual(saved.user_agent,'saved-project-agent')
-                    self.assertEqual(saved.network.connection_retry_seconds,7)
-                    self.assertFalse(saved.network.diagnostics)
-                    self.assertEqual(saved.ai.request_timeout,73)
-                    self.assertEqual(saved.research.candidate_limit,321)
-                    self.assertEqual(len(app.notebook.tabs()),14)
-                    for tab in app.notebook.tabs():
-                        app.notebook.select(tab); app.update_idletasks()
-                    for name in ('hitlist_text','targets_text','keywords_text','result_snippets_text','ai_detail_text','research_detail_text'):
-                        self.assertGreaterEqual(int(getattr(app,name).cget('highlightthickness')),1)
-                    app._set_readonly_text(app.result_snippets_text,'evidence')
-                    self.assertEqual(app.result_snippets_text.get('1.0','end-1c'),'evidence')
-                    self.assertEqual(app.result_snippets_text.cget('state'),'disabled')
-                    database=open_database(Path(temp))
-                    database.execute("INSERT INTO keyword_sets(name,fingerprint,keywords_json,created_at,updated_at) VALUES('fixture','fixture','[]','fixture','fixture')")
-                    database.executemany("INSERT INTO scan_runs(keyword_set_id,name,status,started_at,source_operation) VALUES(1,?,'completed','fixture','fixture')",[(f'scan {n}',) for n in range(105)])
-                    database.executemany("INSERT INTO errors(operation,category,message,first_seen,last_seen,resolved,ignored) VALUES('download','fixture',?,'fixture','fixture',0,0)",[(f'cause {n}',) for n in range(105)])
-                    database.execute("INSERT INTO errors(operation,category,message,first_seen,last_seen,resolved) VALUES('download','fixture','resolved cause','fixture','fixture',1)")
-                    database.commit(); database.close()
-                    app.refresh_history(reset_page=True)
-                    self.assertEqual(len(app.history_tree.get_children()),100)
-                    app.next_history_page()
-                    self.assertEqual(len(app.history_tree.get_children()),5)
-                    app.history_tree.selection_set(app.history_tree.get_children()[0])
-                    app.load_selected_history_detail()
-                    self.assertIn('Keyword set: fixture',app.history_detail_text.get('1.0','end'))
-                    app.refresh_errors(reset_page=True)
-                    self.assertEqual(len(app.errors_tree.get_children()),100)
-                    app.next_error_page()
-                    self.assertEqual(len(app.errors_tree.get_children()),5)
-                    app.error_status_filter_var.set('Resolved')
-                    app.refresh_errors(reset_page=True)
-                    self.assertEqual(len(app.errors_tree.get_children()),1)
-                    app.errors_tree.selection_set(app.errors_tree.get_children()[0])
-                    app.load_selected_error_detail()
-                    self.assertIn('resolved cause',app.error_detail_text.get('1.0','end'))
-                    self.assertEqual(app.error_detail_text.cget('state'),'disabled')
-                finally:
-                    for job in app.tk.splitlist(app.tk.call('after','info')):
-                        app.after_cancel(job)
-                    app.destroy()
-                    # Tk cycles must be finalized on the creating thread before
-                    # subsequent tests start HTTP worker threads.
-                    del app
-                    gc.collect()
 
 
 if __name__=='__main__':

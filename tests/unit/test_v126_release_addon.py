@@ -7,7 +7,6 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from archive_scout.cdx.client import CDXRows, HttpClient, TransientRequestError, summarize_cdx_error
@@ -151,11 +150,11 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIn('63.5s',message)
 
     def test_gui_routes_explicit_notices_outside_coalescing_slot(self):
-        from archive_scout.ui.main_window import ArchiveScoutApp
-        queue=CoalescingEventQueue(); owner=SimpleNamespace(events=queue)
+        from archive_scout.ui.worker import route_engine_event
+        queue=CoalescingEventQueue()
         failure=ProgressEvent('index','unverified: exact reason',detail={'retain_notice':True})
-        ArchiveScoutApp.on_engine_event(owner,failure)
-        ArchiveScoutApp.on_engine_event(owner,ProgressEvent('index','next phase'))
+        route_engine_event(queue,failure)
+        route_engine_event(queue,ProgressEvent('index','next phase'))
         self.assertEqual(queue.get_nowait(),('notice',failure))
         self.assertEqual(queue.get_nowait()[1].message,'next phase')
 
